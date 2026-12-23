@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { AtlasLogo } from "@/components/ui/AtlasLogo";
+import { VisitorCounter } from "@/components/layout/VisitorCounter";
 
 export function SiteFooter() {
   return (
@@ -55,7 +56,10 @@ export function SiteFooter() {
         </div>
 
         <div className="mt-10 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-white/[0.06] pt-6 text-xs text-slate-500">
-          <p>© {new Date().getFullYear()} ATLAS PRIME Global Intelligence Network.</p>
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-4">
+            <p>© {new Date().getFullYear()} ATLAS PRIME Global Intelligence Network.</p>
+            <VisitorCounter />
+          </div>
           <div className="flex items-center gap-5">
             <Link href="/about" className="hover:text-slate-300 transition">Methodology & Data Sources</Link>
             <Link href="/auth" className="hover:text-slate-300 transition">Account</Link>

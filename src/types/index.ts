@@ -211,3 +211,72 @@ export interface AssistantMessage {
   uncertainty?: string;
   createdAt: string;
 }
+
+export type LocationPrecision =
+  | "EXACT_ADDRESS"
+  | "STREET_ROAD"
+  | "LANDMARK_BUILDING"
+  | "VILLAGE_CENTROID"
+  | "LOCALITY_NEIGHBOURHOOD"
+  | "POSTAL_CODE"
+  | "ADMINISTRATIVE"
+  | "COORDINATES"
+  | "APPROXIMATE";
+
+export type LocationSourceName =
+  | "Google Geocoding"
+  | "OpenStreetMap Nominatim"
+  | "Photon (Komoot)"
+  | "India Post + OpenStreetMap"
+  | "Direct Coordinates";
+
+export interface LocationResult {
+  id: string;
+  name: string;
+  displayName: string;
+  formattedAddress: string;
+  houseNumber?: string;
+  road?: string;
+  locality?: string;
+  mandal?: string;
+  district?: string;
+  state?: string;
+  country?: string;
+  countryCode?: string;
+  postalCode?: string;
+  lat: number;
+  lng: number;
+  boundingBox?: [number, number, number, number]; // [south, north, west, east]
+  category?: string;
+  type?: string;
+  precision: LocationPrecision;
+  precisionLabel: string;
+  uncertaintyRadiusMeters: number;
+  source: LocationSourceName;
+  postOfficeMeta?: {
+    officeName: string;
+    branchType?: string;
+    deliveryStatus?: string;
+  };
+  limitationNote?: string;
+  externalUrl?: string;
+}
+
+export interface LocationProviderStatus {
+  provider: string;
+  status: "LIVE" | "SKIPPED" | "UNAVAILABLE" | "RATE_LIMITED";
+  resultCount: number;
+  note?: string;
+}
+
+export interface LocationSearchResponse {
+  query: string;
+  results: LocationResult[];
+  providersUsed: string[];
+  providersStatus: LocationProviderStatus[];
+  detectedPinCode?: string;
+  detectedCoordinates?: { lat: number; lng: number };
+  limitationNote?: string;
+  fetchedAt: string;
+}
+

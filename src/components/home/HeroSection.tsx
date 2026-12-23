@@ -1,17 +1,20 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "framer-motion";
 import { ArrowRight, Globe2, Radar, MapPin, X, Activity } from "lucide-react";
 import { GlobeViewport } from "@/components/globe/GlobeViewport";
+import { LocationSearchBox } from "@/components/search/LocationSearchBox";
 import { GLOBE_ARCS, GLOBE_HUBS } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { formatCoords } from "@/lib/utilities/format";
 import type { ApiEnvelope, GlobeHub, IssTelemetry, NaturalEvent } from "@/types";
 
 export function HeroSection() {
+  const router = useRouter();
   const [selectedHub, setSelectedHub] = useState<GlobeHub | null>(null);
 
   const { data: issEnvelope } = useQuery<ApiEnvelope<IssTelemetry | null>>({
@@ -124,8 +127,26 @@ export function HeroSection() {
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, delay: 0.34 }}
-            className="mt-8 flex flex-wrap gap-3.5"
+            transition={{ duration: 0.55, delay: 0.31 }}
+            className="mt-6 max-w-xl"
+          >
+            <LocationSearchBox
+              compact
+              showExamples={false}
+              placeholder="Search any country, village, mandal, street, or PIN code…"
+              onSelect={(loc) => {
+                router.push(
+                  `/globe?lat=${loc.lat}&lng=${loc.lng}&name=${encodeURIComponent(loc.name)}`
+                );
+              }}
+            />
+          </motion.div>
+
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.55, delay: 0.36 }}
+            className="mt-6 flex flex-wrap gap-3.5"
           >
             <Link
               href="/globe"

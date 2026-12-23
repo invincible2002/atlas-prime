@@ -1,12 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowRight,
   Cloud,
+  CloudSun,
+  ExternalLink,
   Flame,
   Globe2,
+  Layers,
+  Map as MapIcon,
   MapPin,
   Network,
   Orbit,
@@ -14,25 +20,71 @@ import {
   Play,
   Search,
   Sparkles,
-  ArrowRight,
   X,
+  AlertCircle,
 } from "lucide-react";
 import { GlobeViewport } from "@/components/globe/GlobeViewport";
+import { DetailedMap } from "@/components/maps/DetailedMap";
+import { LocationSearchBox } from "@/components/search/LocationSearchBox";
 import { GLOBE_ARCS, GLOBE_HUBS } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { formatCoords, formatRelativeTime } from "@/lib/utilities/format";
 import { cn } from "@/lib/utilities/cn";
-import type { ApiEnvelope, GlobeHub, IssTelemetry, NaturalEvent } from "@/types";
+import type { ApiEnvelope, GlobeHub, IssTelemetry, LocationResult, NaturalEvent } from "@/types";
 
-export default function GlobeExplorerPage() {
-  const [selectedHub, setSelectedHub] = useState<GlobeHub | null>(GLOBE_HUBS[0]);
+function GlobeExplorerInner() {
+  const searchParams = useSearchParams();
+  const [viewMode, setViewMode] = useState<"globe" | "street">("globe");
+  const [autoTransition, setAutoTransition] = useState(true);
+  const [focusLocation, setFocusLocation] = useState<LocationResult | null>(null);
+  const [flyingStatus, setFlyingStatus] = useState<string | null>(null);
+  const [selectedHub, setSelectedHub] = useState<GlobeHub | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<NaturalEvent | null>(null);
-  const [search, setSearch] = useState("");
+  const [hubFilter, setHubFilter] = useState("");
   const [showClouds, setShowClouds] = useState(true);
   const [showArcs, setShowArcs] = useState(true);
   const [showNightLights, setShowNightLights] = useState(true);
   const [showEvents, setShowEvents] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
+  const [reverseLoading, setReverseLoading] = useState(false);
+
+  // Support deep-linking from homepage search bar (/globe?lat=...&lng=...&name=...)
+  useEffect(() => {
+    const latStr = searchParams.get("lat");
+    const lngStr = searchParams.get("lng");
+    const nameStr = searchParams.get("name");
+    if (!latStr || !lngStr) return;
+    const lat = Number(latStr);
+    const lng = Number(lngStr);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+    const controller = new AbortController();
+    fetch(`/api/location/reverse?lat=${lat}&lng=${lng}`, { signal: controller.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((json) => {
+        if (json?.data) {
+          setFocusLocation(json.data as LocationResult);
+          setFlyingStatus(`Locking coordinates for ${json.data.name}…`);
+        } else {
+          setFocusLocation({
+            id: `url-${lat}-${lng}`,
+            name: nameStr || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+            displayName: nameStr || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+            formattedAddress: nameStr || `${lat.toFixed(5)}, ${lng.toFixed(5)}`,
+            lat,
+            lng,
+            precision: "COORDINATES",
+            precisionLabel: "Exact Coordinates",
+            uncertaintyRadiusMeters: 25,
+            source: "Direct Coordinates",
+          });
+        }
+      })
+      .catch(() => {
+        // ignore abort
+      });
+    return () => controller.abort();
+  }, [searchParams]);
 
   const { data: issEnvelope } = useQuery<ApiEnvelope<IssTelemetry | null>>({
     queryKey: ["iss-live"],
@@ -50,15 +102,73 @@ export default function GlobeExplorerPage() {
   const events = eventsEnvelope?.data ?? [];
   const filteredHubs = GLOBE_HUBS.filter(
     (h) =>
-      h.name.toLowerCase().includes(search.toLowerCase()) ||
-      h.country.toLowerCase().includes(search.toLowerCase()) ||
-      h.region.toLowerCase().includes(search.toLowerCase())
+      h.name.toLowerCase().includes(hubFilter.toLowerCase()) ||
+      h.country.toLowerCase().includes(hubFilter.toLowerCase()) ||
+      h.region.toLowerCase().includes(hubFilter.toLowerCase())
   );
+
+  const handleSelectSearchLocation = (loc: LocationResult) => {
+    setSelectedHub(null);
+    setSelectedEvent(null);
+    setFocusLocation(loc);
+    setAutoRotate(false);
+    if (viewMode === "globe") {
+      setFlyingStatus(
+        autoTransition && loc.precision !== "ADMINISTRATIVE"
+          ? `Orbiting to ${loc.name} — transitioning to satellite street map on arrival…`
+          : `Orbiting to ${loc.name} (${loc.lat.toFixed(4)}°, ${loc.lng.toFixed(4)}°)`
+      );
+    }
+  };
+
+  const handleFocusArrived = (loc: LocationResult) => {
+    setFlyingStatus(null);
+    const shouldZoomToStreet =
+      autoTransition &&
+      loc.precision !== "ADMINISTRATIVE" &&
+      loc.type !== "country" &&
+      loc.type !== "state";
+    if (shouldZoomToStreet) {
+      setViewMode("street");
+    }
+  };
+
+  const handleReverseMapClick = async (lat: number, lng: number) => {
+    setReverseLoading(true);
+    try {
+      const res = await fetch(`/api/location/reverse?lat=${lat}&lng=${lng}`);
+      if (res.ok) {
+        const json = await res.json();
+        if (json?.data) {
+          setFocusLocation(json.data as LocationResult);
+          setReverseLoading(false);
+          return;
+        }
+      }
+      setFocusLocation({
+        id: `click-${lat.toFixed(6)}-${lng.toFixed(6)}`,
+        name: `${lat.toFixed(5)}°, ${lng.toFixed(5)}°`,
+        displayName: `Selected Map Point (${lat.toFixed(6)}, ${lng.toFixed(6)})`,
+        formattedAddress: `${lat.toFixed(6)}°, ${lng.toFixed(6)}°`,
+        lat,
+        lng,
+        precision: "COORDINATES",
+        precisionLabel: "Exact Clicked Coordinates",
+        uncertaintyRadiusMeters: 15,
+        source: "Direct Coordinates",
+        limitationNote: "No verified address record found at this exact clicked coordinate.",
+      });
+    } catch {
+      // keep existing selection
+    } finally {
+      setReverseLoading(false);
+    }
+  };
 
   return (
     <div className="relative flex flex-col lg:flex-row min-h-[calc(100vh-4rem)] bg-[#03060d]">
-      {/* Left Control Sidebar */}
-      <aside className="z-20 w-full lg:w-[320px] xl:w-[340px] border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#040914]/90 backdrop-blur-xl p-4 flex flex-col gap-4 max-h-none lg:max-h-[calc(100vh-4rem)] lg:overflow-y-auto">
+      {/* Left Control & Precision Search Sidebar */}
+      <aside className="z-30 w-full lg:w-[370px] xl:w-[390px] border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#040914]/94 backdrop-blur-xl p-4 flex flex-col gap-4 lg:max-h-[calc(100vh-4rem)] lg:overflow-y-auto">
         <div>
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-lg font-bold tracking-wide text-white flex items-center gap-2">
@@ -68,52 +178,130 @@ export default function GlobeExplorerPage() {
             <ProvenanceBadge status={iss || events.length > 0 ? "LIVE" : "SAMPLE"} />
           </div>
           <p className="mt-1 text-xs text-slate-400">
-            Interactive 3D planet with reference hubs, public orbital ISS position, and NASA EONET events.
+            Navigate from global 3D orbit down to villages, mandals, PIN codes, roads, and satellite imagery.
           </p>
         </div>
 
-        {/* Layer toggles */}
-        <div className="glass-panel rounded-xl p-3">
-          <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400 mb-2.5">
-            Visualization Layers
-          </p>
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              { label: "Clouds", icon: Cloud, active: showClouds, toggle: () => setShowClouds((v) => !v) },
-              { label: "Link Arcs", icon: Network, active: showArcs, toggle: () => setShowArcs((v) => !v) },
-              { label: "City Lights", icon: Sparkles, active: showNightLights, toggle: () => setShowNightLights((v) => !v) },
-              { label: "Live Events", icon: Flame, active: showEvents, toggle: () => setShowEvents((v) => !v) },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={item.toggle}
-                  aria-pressed={item.active}
-                  className={cn(
-                    "flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition",
-                    item.active
-                      ? "border-cyan-400/45 bg-cyan-400/12 text-cyan-200"
-                      : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
-                  )}
-                >
-                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
+        {/* Precision Global Location Search */}
+        <div className="glass-panel rounded-xl p-3 space-y-2.5 border-cyan-400/25">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-400 inline-flex items-center gap-1.5">
+              <Search className="h-3 w-3" aria-hidden="true" />
+              Precision Location Search
+            </span>
+            <label className="inline-flex items-center gap-1.5 text-[10px] font-mono text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={autoTransition}
+                onChange={(e) => setAutoTransition(e.target.checked)}
+                className="accent-cyan-400 h-3 w-3"
+              />
+              Auto-zoom map
+            </label>
           </div>
+          <LocationSearchBox onSelect={handleSelectSearchLocation} compact showExamples />
+        </div>
+
+        {/* View Mode Switcher: 3D Globe vs Detailed Street/Satellite Map */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-[#02060f] p-1">
           <button
             type="button"
-            onClick={() => setAutoRotate((v) => !v)}
-            aria-pressed={autoRotate}
-            className="mt-2 w-full flex items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-400/40"
+            onClick={() => setViewMode("globe")}
+            aria-pressed={viewMode === "globe"}
+            className={cn(
+              "inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition",
+              viewMode === "globe"
+                ? "bg-cyan-400 text-[#020814]"
+                : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+            )}
           >
-            {autoRotate ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
-            <span>{autoRotate ? "Pause Auto-Rotate" : "Resume Auto-Rotate"}</span>
+            <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
+            3D Globe
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (!focusLocation) {
+                setFocusLocation({
+                  id: "default-ap-vja",
+                  name: "Vijayawada",
+                  displayName: "Vijayawada, NTR District, Andhra Pradesh, 520001, India",
+                  formattedAddress: "Vijayawada, Vijayawada Urban Mandal, NTR District, Andhra Pradesh, 520001, India",
+                  locality: "Vijayawada",
+                  mandal: "Vijayawada Urban Mandal",
+                  district: "NTR District",
+                  state: "Andhra Pradesh",
+                  country: "India",
+                  countryCode: "IN",
+                  postalCode: "520001",
+                  lat: 16.5191525,
+                  lng: 80.6238204,
+                  precision: "ADMINISTRATIVE",
+                  precisionLabel: "Administrative Boundary",
+                  uncertaintyRadiusMeters: 6000,
+                  source: "OpenStreetMap Nominatim",
+                });
+              }
+              setViewMode("street");
+            }}
+            aria-pressed={viewMode === "street"}
+            className={cn(
+              "inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition",
+              viewMode === "street"
+                ? "bg-cyan-400 text-[#020814]"
+                : "text-slate-300 hover:bg-white/[0.06] hover:text-white"
+            )}
+          >
+            <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            Street / Satellite
           </button>
         </div>
+
+        {/* Globe Layer Controls */}
+        {viewMode === "globe" && (
+          <div className="glass-panel rounded-xl p-3">
+            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400 mb-2.5 flex items-center gap-1.5">
+              <Layers className="h-3 w-3" aria-hidden="true" />
+              3D Globe Layers
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { label: "Clouds", icon: Cloud, active: showClouds, toggle: () => setShowClouds((v) => !v) },
+                { label: "Link Arcs", icon: Network, active: showArcs, toggle: () => setShowArcs((v) => !v) },
+                { label: "City Lights", icon: Sparkles, active: showNightLights, toggle: () => setShowNightLights((v) => !v) },
+                { label: "Live Events", icon: Flame, active: showEvents, toggle: () => setShowEvents((v) => !v) },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={item.toggle}
+                    aria-pressed={item.active}
+                    className={cn(
+                      "flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition",
+                      item.active
+                        ? "border-cyan-400/45 bg-cyan-400/12 text-cyan-200"
+                        : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              type="button"
+              onClick={() => setAutoRotate((v) => !v)}
+              aria-pressed={autoRotate}
+              className="mt-2 w-full flex items-center justify-center gap-1.5 rounded-lg border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-400/40"
+            >
+              {autoRotate ? <Pause className="h-3.5 w-3.5" aria-hidden="true" /> : <Play className="h-3.5 w-3.5" aria-hidden="true" />}
+              <span>{autoRotate ? "Pause Auto-Rotate" : "Resume Auto-Rotate"}</span>
+            </button>
+          </div>
+        )}
 
         {/* ISS Live Telemetry */}
         <div className="glass-panel rounded-xl p-3">
@@ -134,37 +322,26 @@ export default function GlobeExplorerPage() {
                 <span className="block text-[10px] text-slate-500">Altitude</span>
                 <span className="text-cyan-300">{iss.altitudeKm.toFixed(1)} km</span>
               </div>
-              <div>
-                <span className="block text-[10px] text-slate-500">Velocity</span>
-                <span className="text-white">{Math.round(iss.velocityKmh).toLocaleString()} km/h</span>
-              </div>
-              <div>
-                <span className="block text-[10px] text-slate-500">Visibility</span>
-                <span className="capitalize text-emerald-300">{iss.visibility}</span>
-              </div>
             </div>
           ) : (
             <p className="text-xs text-slate-400">Waiting for WhereTheISS telemetry…</p>
           )}
         </div>
 
-        {/* Search hubs */}
+        {/* Reference Hubs quick-jump */}
         <div className="flex flex-col gap-2">
           <label htmlFor="hub-search" className="text-[10px] font-mono uppercase tracking-[0.2em] text-slate-400">
-            Fly To Reference Node ({filteredHubs.length})
+            Global Reference Nodes ({filteredHubs.length})
           </label>
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            <input
-              id="hub-search"
-              type="search"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search city, country, region…"
-              className="w-full rounded-lg border border-white/12 bg-black/40 pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400"
-            />
-          </div>
-          <div className="space-y-1 max-h-[260px] overflow-y-auto pr-1">
+          <input
+            id="hub-search"
+            type="search"
+            value={hubFilter}
+            onChange={(e) => setHubFilter(e.target.value)}
+            placeholder="Filter reference nodes…"
+            className="w-full rounded-lg border border-white/12 bg-black/40 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400"
+          />
+          <div className="space-y-1 max-h-[200px] overflow-y-auto pr-1">
             {filteredHubs.map((hub) => {
               const active = selectedHub?.id === hub.id;
               return (
@@ -173,10 +350,12 @@ export default function GlobeExplorerPage() {
                   type="button"
                   onClick={() => {
                     setSelectedEvent(null);
+                    setFocusLocation(null);
                     setSelectedHub(hub);
+                    setViewMode("globe");
                   }}
                   className={cn(
-                    "w-full text-left rounded-lg border px-3 py-2 transition flex items-center justify-between gap-2",
+                    "w-full text-left rounded-lg border px-3 py-1.5 transition flex items-center justify-between gap-2",
                     active
                       ? "border-cyan-400/50 bg-cyan-400/12 text-white"
                       : "border-transparent bg-white/[0.02] text-slate-300 hover:bg-white/[0.06]"
@@ -184,9 +363,9 @@ export default function GlobeExplorerPage() {
                 >
                   <div>
                     <p className="text-xs font-medium">{hub.name}</p>
-                    <p className="text-[11px] text-slate-400">{hub.country}</p>
+                    <p className="text-[10px] text-slate-400">{hub.country}</p>
                   </div>
-                  <span className="text-[10px] font-mono uppercase text-cyan-400/80">{hub.type}</span>
+                  <span className="text-[9px] font-mono uppercase text-cyan-400/80">{hub.type}</span>
                 </button>
               );
             })}
@@ -194,32 +373,165 @@ export default function GlobeExplorerPage() {
         </div>
       </aside>
 
-      {/* Main 3D Viewport */}
-      <div className="relative flex-1 min-h-[540px] lg:min-h-[calc(100vh-4rem)]">
-        <GlobeViewport
-          hubs={GLOBE_HUBS}
-          arcs={GLOBE_ARCS}
-          events={events}
-          iss={iss}
-          selectedHub={selectedHub}
-          onSelectHub={(h) => {
-            setSelectedEvent(null);
-            setSelectedHub(h);
-          }}
-          onSelectEvent={(e) => {
-            setSelectedHub(null);
-            setSelectedEvent(e);
-          }}
-          showClouds={showClouds}
-          showArcs={showArcs}
-          showNightLights={showNightLights}
-          showEvents={showEvents}
-          autoRotate={autoRotate}
-          className="h-full w-full absolute inset-0"
-        />
+      {/* Main Viewport: Seamless 3D Globe ⇄ Detailed Satellite/Street Map */}
+      <div className="relative flex-1 min-h-[560px] lg:min-h-[calc(100vh-4rem)]">
+        {viewMode === "globe" ? (
+          <GlobeViewport
+            hubs={GLOBE_HUBS}
+            arcs={GLOBE_ARCS}
+            events={events}
+            iss={iss}
+            selectedHub={selectedHub}
+            focusLocation={focusLocation}
+            onFocusArrived={handleFocusArrived}
+            onSelectHub={(h) => {
+              setFocusLocation(null);
+              setSelectedEvent(null);
+              setSelectedHub(h);
+            }}
+            onSelectEvent={(e) => {
+              setFocusLocation(null);
+              setSelectedHub(null);
+              setSelectedEvent(e);
+            }}
+            showClouds={showClouds}
+            showArcs={showArcs}
+            showNightLights={showNightLights}
+            showEvents={showEvents}
+            autoRotate={autoRotate}
+            className="h-full w-full absolute inset-0"
+          />
+        ) : focusLocation ? (
+          <DetailedMap
+            location={focusLocation}
+            onReverseClick={handleReverseMapClick}
+            className="h-full w-full absolute inset-0"
+          />
+        ) : null}
 
-        {/* Selected Node or Natural Event Inspector */}
-        {(selectedHub || selectedEvent) && (
+        {/* Flight status pill */}
+        {(flyingStatus || reverseLoading) && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 rounded-full border border-cyan-400/40 bg-[#040a18]/90 px-4 py-1.5 text-[11px] font-mono text-cyan-200 backdrop-blur-md whitespace-nowrap">
+            {reverseLoading ? "Reverse-geocoding selected coordinates…" : flyingStatus}
+          </div>
+        )}
+
+        {/* Precision Location Inspector Card */}
+        {focusLocation && (
+          <div className="absolute bottom-5 right-5 z-20 w-[calc(100%-2.5rem)] max-w-md glass-panel rounded-2xl p-5 border-cyan-400/40 space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-cyan-400/40 bg-cyan-500/15 px-2 py-0.5 text-[9px] font-mono uppercase tracking-wider text-cyan-200">
+                    <MapPin className="h-2.5 w-2.5" aria-hidden="true" />
+                    {focusLocation.precisionLabel}
+                  </span>
+                  <span className="text-[10px] font-mono text-slate-400">{focusLocation.source}</span>
+                </div>
+                <h2 className="mt-2 text-lg font-bold text-white leading-tight">{focusLocation.name}</h2>
+                <p className="mt-1 text-xs text-slate-300 leading-relaxed">{focusLocation.formattedAddress}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setFocusLocation(null);
+                  setFlyingStatus(null);
+                  setViewMode("globe");
+                }}
+                aria-label="Clear selected location"
+                className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white shrink-0"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] border-y border-white/[0.08] py-2.5">
+              <div>
+                <dt className="text-slate-500 font-mono uppercase text-[9px]">Village / Locality</dt>
+                <dd className="text-slate-100">{focusLocation.locality || "Not reported"}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 font-mono uppercase text-[9px]">Mandal / Subdistrict</dt>
+                <dd className="text-slate-100">{focusLocation.mandal || "Not reported"}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 font-mono uppercase text-[9px]">District</dt>
+                <dd className="text-slate-100">{focusLocation.district || "Not reported"}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 font-mono uppercase text-[9px]">State / Country</dt>
+                <dd className="text-slate-100">
+                  {[focusLocation.state, focusLocation.country].filter(Boolean).join(", ") || "Not reported"}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 font-mono uppercase text-[9px]">Postal / PIN Code</dt>
+                <dd className="font-mono text-cyan-300">{focusLocation.postalCode || "Not reported"}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 font-mono uppercase text-[9px]">Coordinates</dt>
+                <dd className="font-mono text-white">
+                  {focusLocation.lat.toFixed(6)}°, {focusLocation.lng.toFixed(6)}°
+                </dd>
+              </div>
+            </dl>
+
+            {focusLocation.postOfficeMeta && (
+              <p className="text-[11px] font-mono text-indigo-200/90">
+                India Post: {focusLocation.postOfficeMeta.officeName} ({focusLocation.postOfficeMeta.branchType ?? "Post Office"} · {focusLocation.postOfficeMeta.deliveryStatus ?? "Active"})
+              </p>
+            )}
+
+            {focusLocation.limitationNote && (
+              <p className="flex items-start gap-1.5 text-[11px] text-amber-200/90 bg-amber-500/10 border border-amber-400/25 rounded-lg p-2">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-300" aria-hidden="true" />
+                <span>{focusLocation.limitationNote}</span>
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              {viewMode === "globe" ? (
+                <button
+                  type="button"
+                  onClick={() => setViewMode("street")}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-bold text-[#020814] hover:bg-cyan-300"
+                >
+                  <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                  Zoom to Street / Satellite
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setViewMode("globe")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                >
+                  <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Return to 3D Globe
+                </button>
+              )}
+              <Link
+                href={`/weather?lat=${focusLocation.lat}&lng=${focusLocation.lng}&name=${encodeURIComponent(focusLocation.name)}&country=${encodeURIComponent(focusLocation.country ?? "")}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-white hover:border-cyan-400/40"
+              >
+                <CloudSun className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+                Live Weather
+              </Link>
+              {focusLocation.externalUrl && (
+                <a
+                  href={focusLocation.externalUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white"
+                >
+                  OSM <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Selected Hub or Natural Event Inspector (when no search location is focused) */}
+        {!focusLocation && (selectedHub || selectedEvent) && (
           <div className="absolute bottom-5 right-5 z-20 w-[calc(100%-2.5rem)] max-w-sm glass-panel rounded-2xl p-5 border-cyan-400/35">
             {selectedHub ? (
               <>
@@ -253,12 +565,30 @@ export default function GlobeExplorerPage() {
                   >
                     Country Profile <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
-                  <Link
-                    href={`/weather?lat=${selectedHub.lat}&lng=${selectedHub.lng}&name=${encodeURIComponent(selectedHub.name)}&country=${encodeURIComponent(selectedHub.country)}`}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFocusLocation({
+                        id: `hub-${selectedHub.id}`,
+                        name: selectedHub.name,
+                        displayName: `${selectedHub.name}, ${selectedHub.country}`,
+                        formattedAddress: `${selectedHub.name}, ${selectedHub.country}`,
+                        locality: selectedHub.name,
+                        country: selectedHub.country,
+                        lat: selectedHub.lat,
+                        lng: selectedHub.lng,
+                        precision: "ADMINISTRATIVE",
+                        precisionLabel: "Reference Hub",
+                        uncertaintyRadiusMeters: 5000,
+                        source: "Direct Coordinates",
+                      });
+                      setSelectedHub(null);
+                      setViewMode("street");
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-white hover:border-cyan-400/40"
                   >
-                    Live Weather
-                  </Link>
+                    Satellite View
+                  </button>
                 </div>
               </>
             ) : selectedEvent ? (
@@ -298,13 +628,30 @@ export default function GlobeExplorerPage() {
           </div>
         )}
 
-        {/* Legend pill */}
-        <div className="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-4 rounded-full border border-white/10 bg-[#040914]/80 px-4 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-300 backdrop-blur-md">
-          <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-cyan-400" /> Hubs</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-rose-400" /> Natural Events</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 bg-sky-200" /> Live ISS</span>
-        </div>
+        {/* Legend pill (Globe view only) */}
+        {viewMode === "globe" && (
+          <div className="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-4 rounded-full border border-white/10 bg-[#040914]/80 px-4 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-300 backdrop-blur-md">
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-cyan-400" /> Hubs</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-rose-400" /> Natural Events</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 bg-sky-200" /> Live ISS</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-white ring-2 ring-cyan-400" /> Search Target</span>
+          </div>
+        )}
       </div>
     </div>
+  );
+}
+
+export default function GlobeExplorerPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="flex min-h-[calc(100vh-4rem)] items-center justify-center bg-[#03060d] text-xs font-mono text-cyan-300">
+          Initializing ATLAS PRIME Precision Explorer…
+        </div>
+      }
+    >
+      <GlobeExplorerInner />
+    </Suspense>
   );
 }

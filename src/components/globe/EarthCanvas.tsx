@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { OrbitControls, Stars } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
-import type { GlobeArc, GlobeHub, IssTelemetry, NaturalEvent } from "@/types";
+import type { GlobeArc, GlobeHub, IssTelemetry, LocationResult, NaturalEvent } from "@/types";
 
 const EARTH_RADIUS = 2.05;
 
@@ -58,6 +58,8 @@ interface EarthMeshProps {
   events?: NaturalEvent[];
   iss?: IssTelemetry | null;
   selectedHub?: GlobeHub | null;
+  focusLocation?: LocationResult | null;
+  onFocusArrived?: (location: LocationResult) => void;
   onSelectHub?: (hub: GlobeHub) => void;
   onSelectEvent?: (event: NaturalEvent) => void;
   showClouds: boolean;
@@ -255,36 +257,153 @@ function IssMarker({ iss }: { iss: IssTelemetry }) {
   );
 }
 
+function FocusLocationBeacon({ location }: { location: LocationResult }) {
+  const ringARef = useRef<THREE.Mesh>(null);
+  const ringBRef = useRef<THREE.Mesh>(null);
+
+  const pos = useMemo(
+    () => latLngToVector3(location.lat, location.lng, EARTH_RADIUS + 0.025),
+    [location.lat, location.lng]
+  );
+  const quat = useMemo(() => {
+    const q = new THREE.Quaternion();
+    q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), pos.clone().normalize());
+    return q;
+  }, [pos]);
+
+  useFrame(({ clock }) => {
+    const t = clock.getElapsedTime();
+    if (ringARef.current) {
+      const s = 1 + 1.15 * ((t * 0.95) % 1);
+      ringARef.current.scale.set(s, s, 1);
+      (ringARef.current.material as THREE.MeshBasicMaterial).opacity = Math.max(
+        0.04,
+        0.92 * (1 - (s - 1) / 1.15)
+      );
+    }
+    if (ringBRef.current) {
+      const s = 1 + 1.15 * (((t * 0.95) + 0.5) % 1);
+      ringBRef.current.scale.set(s, s, 1);
+      (ringBRef.current.material as THREE.MeshBasicMaterial).opacity = Math.max(
+        0.04,
+        0.78 * (1 - (s - 1) / 1.15)
+      );
+    }
+  });
+
+  return (
+    <group position={pos} quaternion={quat}>
+      <mesh>
+        <sphereGeometry args={[0.042, 16, 16]} />
+        <meshBasicMaterial color="#ffffff" />
+      </mesh>
+      <mesh>
+        <sphereGeometry args={[0.068, 16, 16]} />
+        <meshBasicMaterial color="#22d3ee" transparent opacity={0.35} depthWrite={false} />
+      </mesh>
+      <mesh ref={ringARef}>
+        <ringGeometry args={[0.052, 0.072, 32]} />
+        <meshBasicMaterial color="#22d3ee" side={THREE.DoubleSide} transparent opacity={0.85} depthWrite={false} />
+      </mesh>
+      <mesh ref={ringBRef}>
+        <ringGeometry args={[0.052, 0.068, 32]} />
+        <meshBasicMaterial color="#38bdf8" side={THREE.DoubleSide} transparent opacity={0.7} depthWrite={false} />
+      </mesh>
+      <mesh rotation={[Math.PI / 2, 0, 0]} position={[0, 0, 0.22]}>
+        <cylinderGeometry args={[0.006, 0.002, 0.44, 10]} />
+        <meshBasicMaterial color="#22d3ee" transparent opacity={0.9} depthWrite={false} />
+      </mesh>
+      <mesh position={[0, 0, 0.44]}>
+        <sphereGeometry args={[0.02, 12, 12]} />
+        <meshBasicMaterial color="#ffffff" />
+      </mesh>
+    </group>
+  );
+}
+
+function getTargetOrbitDistance(loc: LocationResult): number {
+  switch (loc.precision) {
+    case "COORDINATES":
+    case "EXACT_ADDRESS":
+    case "LANDMARK_BUILDING":
+    case "STREET_ROAD":
+      return 2.85;
+    case "VILLAGE_CENTROID":
+    case "LOCALITY_NEIGHBOURHOOD":
+      return 3.05;
+    case "POSTAL_CODE":
+      return 3.25;
+    case "ADMINISTRATIVE":
+      return loc.type === "country" ? 4.6 : 3.55;
+    default:
+      return 3.4;
+  }
+}
+
 function CameraController({
   targetHub,
+  focusLocation,
+  onFocusArrived,
   controlsRef,
   autoRotate,
 }: {
   targetHub?: GlobeHub | null;
+  focusLocation?: LocationResult | null;
+  onFocusArrived?: (location: LocationResult) => void;
   controlsRef: React.RefObject<OrbitControlsImpl | null>;
   autoRotate: boolean;
 }) {
   const { camera } = useThree();
-  const desiredPos = useRef<THREE.Vector3 | null>(null);
+  const targetDir = useRef<THREE.Vector3 | null>(null);
+  const targetDist = useRef<number>(4.8);
+  const pendingFocus = useRef<LocationResult | null>(null);
 
   useEffect(() => {
-    if (!targetHub) {
-      desiredPos.current = null;
+    if (focusLocation) {
+      targetDir.current = latLngToVector3(focusLocation.lat, focusLocation.lng, 1).normalize();
+      targetDist.current = getTargetOrbitDistance(focusLocation);
+      pendingFocus.current = focusLocation;
       return;
     }
-    const dir = latLngToVector3(targetHub.lat, targetHub.lng, 1).normalize();
-    desiredPos.current = dir.multiplyScalar(4.8);
-  }, [targetHub]);
+    pendingFocus.current = null;
+    if (targetHub) {
+      targetDir.current = latLngToVector3(targetHub.lat, targetHub.lng, 1).normalize();
+      targetDist.current = 4.65;
+    } else {
+      targetDir.current = null;
+    }
+  }, [targetHub, focusLocation]);
 
-  useFrame(() => {
-    if (desiredPos.current) {
-      camera.position.lerp(desiredPos.current, 0.065);
-      if (camera.position.distanceTo(desiredPos.current) < 0.05) {
-        desiredPos.current = null;
-      }
+  useFrame((_, delta) => {
+    if (targetDir.current) {
+      const currentDist = camera.position.length();
+      const currentDir = camera.position.clone().normalize();
+      const step = Math.min(1, delta * 3.2);
+
+      // Rotate smoothly along the sphere surface so camera never clips inside Earth
+      const qCurrent = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), currentDir);
+      const qTarget = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), targetDir.current);
+      qCurrent.slerp(qTarget, step);
+
+      const newDir = new THREE.Vector3(0, 0, 1).applyQuaternion(qCurrent).normalize();
+      const angularGap = currentDir.angleTo(targetDir.current);
+
+      // Keep camera slightly higher mid-flight, then zoom in smoothly once aligned
+      const desiredRadius =
+        angularGap > 0.35 ? Math.max(currentDist, 4.9) : targetDist.current;
+      const newDist = THREE.MathUtils.lerp(currentDist, desiredRadius, Math.min(1, delta * 2.8));
+
+      camera.position.copy(newDir.multiplyScalar(newDist));
       controlsRef.current?.update();
+
+      if (angularGap < 0.015 && Math.abs(newDist - targetDist.current) < 0.04) {
+        const arrived = pendingFocus.current;
+        targetDir.current = null;
+        pendingFocus.current = null;
+        if (arrived) onFocusArrived?.(arrived);
+      }
     } else if (controlsRef.current) {
-      controlsRef.current.autoRotate = autoRotate;
+      controlsRef.current.autoRotate = autoRotate && !focusLocation && !targetHub;
     }
   });
 
@@ -451,6 +570,9 @@ function EarthScene(props: EarthMeshProps) {
         {/* Live ISS marker */}
         {props.iss && <IssMarker iss={props.iss} />}
 
+        {/* Precision Searched Location Beacon */}
+        {props.focusLocation && <FocusLocationBeacon location={props.focusLocation} />}
+
         {/* Faint orbital ring */}
         <mesh rotation={[Math.PI * 0.42, 0.25, 0]}>
           <ringGeometry args={[EARTH_RADIUS + 0.24, EARTH_RADIUS + 0.246, 128]} />
@@ -463,13 +585,15 @@ function EarthScene(props: EarthMeshProps) {
         enablePan={false}
         enableDamping
         dampingFactor={0.055}
-        minDistance={3.0}
+        minDistance={2.55}
         maxDistance={9.0}
-        autoRotate={props.autoRotate && !props.selectedHub}
+        autoRotate={props.autoRotate && !props.selectedHub && !props.focusLocation}
         autoRotateSpeed={0.38}
       />
       <CameraController
         targetHub={props.selectedHub}
+        focusLocation={props.focusLocation}
+        onFocusArrived={props.onFocusArrived}
         controlsRef={controlsRef}
         autoRotate={props.autoRotate}
       />
@@ -489,6 +613,8 @@ export function EarthCanvas({
   events = [],
   iss = null,
   selectedHub = null,
+  focusLocation = null,
+  onFocusArrived,
   onSelectHub,
   onSelectEvent,
   showClouds = true,
@@ -516,6 +642,8 @@ export function EarthCanvas({
           events={events}
           iss={iss}
           selectedHub={selectedHub}
+          focusLocation={focusLocation}
+          onFocusArrived={onFocusArrived}
           onSelectHub={onSelectHub}
           onSelectEvent={onSelectEvent}
           showClouds={showClouds}

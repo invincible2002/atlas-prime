@@ -1,0 +1,213 @@
+export type DataProvenance = "LIVE" | "HISTORICAL" | "SAMPLE" | "UNAVAILABLE";
+
+export interface ProvenanceMeta {
+  status: DataProvenance;
+  source: string;
+  sourceUrl?: string;
+  fetchedAt: string;
+  note?: string;
+}
+
+export interface ApiEnvelope<T> {
+  data: T;
+  meta: ProvenanceMeta;
+}
+
+export interface GlobeHub {
+  id: string;
+  name: string;
+  country: string;
+  isoCode: string;
+  region: string;
+  lat: number;
+  lng: number;
+  type: "capital" | "research" | "spaceport" | "observatory" | "financial";
+  summary: string;
+  timezone: string;
+}
+
+export interface GlobeArc {
+  id: string;
+  from: string;
+  to: string;
+  category: "fiber" | "orbital" | "research" | "climate";
+}
+
+export interface CountrySummary {
+  cca2: string;
+  cca3: string;
+  name: string;
+  officialName: string;
+  capital: string;
+  region: string;
+  subregion: string;
+  population: number;
+  area: number;
+  latlng: [number, number];
+  flagSvg: string;
+  flagPng: string;
+  currencies: Array<{ code: string; name: string; symbol?: string }>;
+  languages: string[];
+  timezones: string[];
+  borders: string[];
+  independent: boolean;
+  unMember: boolean;
+  tld: string[];
+  continents: string[];
+}
+
+export interface HistoricalPoint {
+  year: number;
+  value: number | null;
+}
+
+export interface CountryIndicators {
+  code: string;
+  gdpUsd: HistoricalPoint[];
+  gdpPerCapita: HistoricalPoint[];
+  populationHistory: HistoricalPoint[];
+  co2PerCapita: HistoricalPoint[];
+  internetUsersPct: HistoricalPoint[];
+  lifeExpectancy: HistoricalPoint[];
+}
+
+export interface WeatherSnapshot {
+  locationName: string;
+  country?: string;
+  lat: number;
+  lng: number;
+  timezone: string;
+  current: {
+    temperatureC: number;
+    apparentTemperatureC: number;
+    humidityPct: number;
+    windSpeedKmh: number;
+    windDirectionDeg: number;
+    pressureHpa: number;
+    cloudCoverPct: number;
+    precipitationMm: number;
+    weatherCode: number;
+    condition: string;
+    isDay: boolean;
+    observedAt: string;
+  };
+  daily: Array<{
+    date: string;
+    tempMaxC: number;
+    tempMinC: number;
+    precipitationProbPct: number;
+    windMaxKmh: number;
+    weatherCode: number;
+    condition: string;
+  }>;
+  hourly: Array<{
+    time: string;
+    temperatureC: number;
+    humidityPct: number;
+    windSpeedKmh: number;
+    pressureHpa: number;
+  }>;
+  airQuality?: {
+    usAqi: number | null;
+    pm25: number | null;
+    pm10: number | null;
+    ozone: number | null;
+    nitrogenDioxide: number | null;
+    category: string;
+  };
+}
+
+export type NewsCategory =
+  | "All"
+  | "World"
+  | "Technology"
+  | "Science"
+  | "Space"
+  | "Environment"
+  | "Economy"
+  | "Politics"
+  | "Security";
+
+export interface NewsItem {
+  id: string;
+  title: string;
+  summary: string;
+  url: string;
+  source: string;
+  category: Exclude<NewsCategory, "All">;
+  publishedAt: string;
+  region?: string;
+  imageUrl?: string | null;
+}
+
+export interface NaturalEvent {
+  id: string;
+  title: string;
+  category: string;
+  sourceUrl?: string;
+  date: string;
+  lat: number;
+  lng: number;
+  magnitudeValue?: number | null;
+  magnitudeUnit?: string | null;
+  closed: boolean;
+}
+
+export interface IssTelemetry {
+  id: number;
+  name: string;
+  latitude: number;
+  longitude: number;
+  altitudeKm: number;
+  velocityKmh: number;
+  visibility: string;
+  footprintKm: number;
+  timestamp: number;
+  solarLat: number;
+  solarLon: number;
+}
+
+export interface SatelliteCatalogEntry {
+  name: string;
+  noradId: number;
+  objectId: string;
+  epoch: string;
+  meanMotion: number;
+  eccentricity: number;
+  inclinationDeg: number;
+  periodMinutes: number;
+  approxAltitudeKm: number;
+  group: string;
+}
+
+export interface SpaceLaunch {
+  id: string;
+  name: string;
+  status: string;
+  net: string;
+  provider: string;
+  rocket: string;
+  missionDescription: string;
+  padName: string;
+  locationName: string;
+  countryCode?: string;
+  imageUrl?: string | null;
+  url?: string;
+}
+
+export interface AssistantCitation {
+  label: string;
+  source: string;
+  url?: string;
+  provenance: DataProvenance;
+}
+
+export interface AssistantMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  mode?: "AI_SYNTHESIS" | "DATA_MODE";
+  citations?: AssistantCitation[];
+  uncertainty?: string;
+  createdAt: string;
+}

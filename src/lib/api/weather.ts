@@ -1,0 +1,190 @@
+import { fetchJsonWithTimeout, getCached, setCached } from "@/lib/api/http";
+import { aqiCategory, weatherCodeToLabel } from "@/lib/utilities/format";
+import type { ApiEnvelope, WeatherSnapshot } from "@/types";
+
+interface OpenMeteoForecastRaw {
+  latitude: number;
+  longitude: number;
+  timezone: string;
+  current?: {
+    time: string;
+    temperature_2m: number;
+    relative_humidity_2m: number;
+    apparent_temperature: number;
+    is_day: number;
+    precipitation: number;
+    weather_code: number;
+    cloud_cover: number;
+    surface_pressure: number;
+    wind_speed_10m: number;
+    wind_direction_10m: number;
+  };
+  daily?: {
+    time: string[];
+    weather_code: number[];
+    temperature_2m_max: number[];
+    temperature_2m_min: number[];
+    precipitation_probability_max: number[];
+    wind_speed_10m_max: number[];
+  };
+  hourly?: {
+    time: string[];
+    temperature_2m: number[];
+    relative_humidity_2m: number[];
+    wind_speed_10m: number[];
+    surface_pressure: number[];
+  };
+}
+
+interface OpenMeteoAqRaw {
+  current?: {
+    us_aqi?: number;
+    pm2_5?: number;
+    pm10?: number;
+    ozone?: number;
+    nitrogen_dioxide?: number;
+  };
+}
+
+interface GeocodingRaw {
+  results?: Array<{
+    id: number;
+    name: string;
+    country?: string;
+    admin1?: string;
+    latitude: number;
+    longitude: number;
+    timezone?: string;
+  }>;
+}
+
+export async function searchLocations(query: string) {
+  const q = query.trim();
+  if (q.length < 2) return [];
+  const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=en&format=json`;
+  const raw = await fetchJsonWithTimeout<GeocodingRaw>(url, {}, 7000);
+  return (raw.results ?? []).map((r) => ({
+    id: r.id,
+    name: r.name,
+    country: r.country ?? "",
+    admin1: r.admin1 ?? "",
+    lat: r.latitude,
+    lng: r.longitude,
+    timezone: r.timezone ?? "UTC",
+  }));
+}
+
+export async function getWeatherSnapshot(
+  lat: number,
+  lng: number,
+  locationName: string,
+  country?: string
+): Promise<ApiEnvelope<WeatherSnapshot | null>> {
+  const cacheKey = `weather:${lat.toFixed(2)}:${lng.toFixed(2)}`;
+  const cached = getCached<ApiEnvelope<WeatherSnapshot | null>>(cacheKey);
+  if (cached) return cached;
+
+  try {
+    const forecastUrl =
+      `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}` +
+      `&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m` +
+      `&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max` +
+      `&timezone=auto&forecast_days=7`;
+
+    const aqUrl =
+      `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lng}` +
+      `&current=us_aqi,pm2_5,pm10,ozone,nitrogen_dioxide&timezone=auto`;
+
+    const [forecast, aqResult] = await Promise.all([
+      fetchJsonWithTimeout<OpenMeteoForecastRaw>(forecastUrl, {}, 9000),
+      fetchJsonWithTimeout<OpenMeteoAqRaw>(aqUrl, {}, 7000).catch(() => null),
+    ]);
+
+    if (!forecast.current) {
+      throw new Error("Open-Meteo returned no current conditions.");
+    }
+
+    const c = forecast.current;
+    const daily = (forecast.daily?.time ?? []).map((date, idx) => {
+      const code = forecast.daily?.weather_code?.[idx] ?? 0;
+      return {
+        date,
+        tempMaxC: forecast.daily?.temperature_2m_max?.[idx] ?? 0,
+        tempMinC: forecast.daily?.temperature_2m_min?.[idx] ?? 0,
+        precipitationProbPct: forecast.daily?.precipitation_probability_max?.[idx] ?? 0,
+        windMaxKmh: forecast.daily?.wind_speed_10m_max?.[idx] ?? 0,
+        weatherCode: code,
+        condition: weatherCodeToLabel(code),
+      };
+    });
+
+    const hourly = (forecast.hourly?.time ?? []).slice(0, 24).map((time, idx) => ({
+      time,
+      temperatureC: forecast.hourly?.temperature_2m?.[idx] ?? 0,
+      humidityPct: forecast.hourly?.relative_humidity_2m?.[idx] ?? 0,
+      windSpeedKmh: forecast.hourly?.wind_speed_10m?.[idx] ?? 0,
+      pressureHpa: forecast.hourly?.surface_pressure?.[idx] ?? 0,
+    }));
+
+    const usAqi = aqResult?.current?.us_aqi ?? null;
+
+    const snapshot: WeatherSnapshot = {
+      locationName,
+      country,
+      lat: forecast.latitude,
+      lng: forecast.longitude,
+      timezone: forecast.timezone,
+      current: {
+        temperatureC: c.temperature_2m,
+        apparentTemperatureC: c.apparent_temperature,
+        humidityPct: c.relative_humidity_2m,
+        windSpeedKmh: c.wind_speed_10m,
+        windDirectionDeg: c.wind_direction_10m,
+        pressureHpa: c.surface_pressure,
+        cloudCoverPct: c.cloud_cover,
+        precipitationMm: c.precipitation,
+        weatherCode: c.weather_code,
+        condition: weatherCodeToLabel(c.weather_code),
+        isDay: c.is_day === 1,
+        observedAt: c.time,
+      },
+      daily,
+      hourly,
+      airQuality: aqResult?.current
+        ? {
+            usAqi,
+            pm25: aqResult.current.pm2_5 ?? null,
+            pm10: aqResult.current.pm10 ?? null,
+            ozone: aqResult.current.ozone ?? null,
+            nitrogenDioxide: aqResult.current.nitrogen_dioxide ?? null,
+            category: aqiCategory(usAqi),
+          }
+        : undefined,
+    };
+
+    const envelope: ApiEnvelope<WeatherSnapshot | null> = {
+      data: snapshot,
+      meta: {
+        status: "LIVE",
+        source: "Open-Meteo Forecast & Air Quality",
+        sourceUrl: "https://open-meteo.com",
+        fetchedAt: new Date().toISOString(),
+        note: "Real-time meteorological observation & 7-day forecast model.",
+      },
+    };
+    setCached(cacheKey, envelope, 10 * 60 * 1000);
+    return envelope;
+  } catch (err) {
+    return {
+      data: null,
+      meta: {
+        status: "UNAVAILABLE",
+        source: "Open-Meteo Forecast & Air Quality",
+        sourceUrl: "https://open-meteo.com",
+        fetchedAt: new Date().toISOString(),
+        note: err instanceof Error ? err.message : "Weather API request failed or rate-limited.",
+      },
+    };
+  }
+}

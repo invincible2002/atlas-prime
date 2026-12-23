@@ -1,36 +1,54 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# ATLAS PRIME
 
-## Getting Started
+**Global Intelligence & Analytics Network**  
+*Discover. Analyze. Understand.*
 
-First, run the development server:
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Finvincible2002%2Fatlas-prime)
+
+ATLAS PRIME is a Next.js App Router global intelligence platform featuring an interactive 3D WebGL Earth, MapLibre GL JS world maps, Recharts analytics, verified live public datasets, optional Supabase authentication, and a source-grounded AI intelligence assistant.
+
+## Core Modules
+
+- **`/`** — Cinematic 3D Earth hero, live ISS & NASA EONET telemetry strip, and platform overview
+- **`/globe`** — Full-screen interactive 3D Earth Explorer with layer toggles (clouds, link arcs, night city lights, live natural events, auto-rotate), reference hub fly-to list, and node/event inspector
+- **`/dashboard`** — Global Intelligence Command Center aggregating live KPIs, NASA EONET map, regional population chart, global hub weather, and latest verified RSS news
+- **`/countries` & `/countries/[code]`** — Searchable directory of 250 countries/territories with MapLibre world map, flags, dynamic profiles, live capital weather/AQI, and World Bank historical charts
+- **`/news`** — Verified public RSS news feeds (World, Technology, Science, Space, Environment, Economy, Politics, Security) and NASA EONET natural events with bookmarking
+- **`/weather`** — Real-time weather, hourly temperature/wind chart, 7-day forecast, and air quality (US AQI, PM2.5, PM10, O₃, NO₂) powered by Open-Meteo
+- **`/satellites`** — Live ISS orbital telemetry & ground track, CelesTrak civil GP satellite catalog, and Launch Library 2 upcoming space missions
+- **`/analytics`** — Multi-country World Bank historical comparison builder, rankings table, and CSV/JSON export
+- **`/assistant`** — Source-grounded AI Intelligence Assistant with server-side API abstraction, citations, and transparent uncertainty notices
+- **`/auth`** — Supabase authentication (login, signup, password recovery) plus local saved countries and bookmarked articles
+
+## Data Integrity
+
+Every visualization displays explicit provenance badges: **Live**, **Historical**, **Reference**, or **Unavailable**. No live data, news, or classified satellite intelligence is fabricated.
+
+Public sources used (no API keys required):
+- **World Bank API v2** & **Open Country Profiles (`mledoze/countries`)**
+- **Open-Meteo Forecast, Air Quality & Geocoding APIs**
+- **NASA EONET v3**
+- **Public RSS News Feeds** (BBC, NASA, NPR, Ars Technica)
+- **WhereTheISS**, **CelesTrak GP Catalog**, **Launch Library 2**
+
+## Local Development
 
 ```bash
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Build and run in production mode:
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+npm run build
+npm start
+```
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Optional Environment Variables
 
-## Learn More
+Copy `.env.example` to `.env.local` to enable cloud auth or LLM synthesis:
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `NEXT_PUBLIC_SUPABASE_URL` & `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Enable Supabase Auth & cross-device sync (apply `supabase/migrations/001_atlas_prime.sql`)
+- `GEMINI_API_KEY` or `OPENAI_API_KEY` (server-side only) — Upgrade `/api/assistant` from deterministic **Grounded Data Mode** to **AI Synthesis**
+- `AI_MODEL` — Optional model override (defaults to `gemini-2.5-flash`)

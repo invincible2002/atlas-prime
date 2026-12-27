@@ -1,21 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Bookmark, BookmarkCheck, CloudSun, Flame, Newspaper, Orbit, Search } from "lucide-react";
+import {
+  Activity,
+  ArrowUpRight,
+  Bookmark,
+  BookmarkCheck,
+  CloudSun,
+  Flame,
+  Globe2,
+  Newspaper,
+  Orbit,
+  Search,
+} from "lucide-react";
 import { NEWS_CATEGORIES } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { WorldMap } from "@/components/maps/WorldMap";
 import { formatCoords, formatRelativeTime } from "@/lib/utilities/format";
 import { fetchSyncedBookmarks, getLocalBookmarks, toggleBookmarkArticle } from "@/lib/supabase/sync";
 import { cn } from "@/lib/utilities/cn";
-import type { ApiEnvelope, NaturalEvent, NewsItem } from "@/types";
+import type { ApiEnvelope, EarthquakeEvent, NaturalEvent, NewsItem } from "@/types";
 
-export default function NewsPage() {
-  const [tab, setTab] = useState<"news" | "events">("news");
+function NewsContent() {
+  const sp = useSearchParams();
+  const initialTab = sp.get("tab") === "seismic" ? "seismic" : sp.get("tab") === "events" ? "events" : "news";
+  const [tab, setTab] = useState<"news" | "events" | "seismic">(initialTab);
   const [category, setCategory] = useState<string>("All");
   const [search, setSearch] = useState("");
+  const [quakeMag, setQuakeMag] = useState<"all" | "2.5" | "4.5">("2.5");
+  const [quakePeriod, setQuakePeriod] = useState<"day" | "week">("day");
   const [bookmarks, setBookmarks] = useState<string[]>(() => getLocalBookmarks());
 
   useEffect(() => {
@@ -59,8 +75,15 @@ export default function NewsPage() {
     staleTime: 3 * 60_000,
   });
 
+  const { data: seismicEnv, isLoading: loadingQuakes } = useQuery<ApiEnvelope<EarthquakeEvent[]>>({
+    queryKey: ["news-seismic", quakeMag, quakePeriod],
+    queryFn: async () => (await fetch(`/api/seismic?mag=${quakeMag}&period=${quakePeriod}`)).json(),
+    staleTime: 2 * 60_000,
+  });
+
   const newsItems = data?.news.data ?? [];
   const events = data?.events.data ?? [];
+  const quakes = seismicEnv?.data ?? [];
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 space-y-6">
@@ -70,10 +93,10 @@ export default function NewsPage() {
             Live Data Feeds
           </p>
           <h1 className="mt-1 text-3xl font-bold text-white tracking-tight">
-            Global News & Natural Events
+            Global News, Events &amp; Seismic Activity
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Aggregated directly from verified public RSS feeds and NASA EONET v3 — zero fabricated articles or sources.
+            Aggregated directly from verified public RSS feeds, NASA EONET v3, and the USGS Earthquake Hazards Program.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -88,13 +111,13 @@ export default function NewsPage() {
 
       {/* Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-xl border border-white/10 bg-[#050c1a] p-1">
+        <div className="inline-flex flex-wrap rounded-xl border border-white/10 bg-[#050c1a] p-1 gap-1">
           <button
             type="button"
             onClick={() => setTab("news")}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition",
-              tab === "news" ? "bg-cyan-400/15 text-cyan-200 border border-cyan-400/35" : "text-slate-400 hover:text-white"
+              tab === "news" ? "bg-cyan-400/15 text-cyan-200 border border-cyan-400/35" : "text-slate-400 hover:text-white border border-transparent"
             )}
           >
             <Newspaper className="h-3.5 w-3.5" aria-hidden="true" /> News Feed ({newsItems.length})
@@ -104,16 +127,38 @@ export default function NewsPage() {
             onClick={() => setTab("events")}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition",
-              tab === "events" ? "bg-amber-400/15 text-amber-200 border border-amber-400/35" : "text-slate-400 hover:text-white"
+              tab === "events" ? "bg-amber-400/15 text-amber-200 border border-amber-400/35" : "text-slate-400 hover:text-white border border-transparent"
             )}
           >
             <Flame className="h-3.5 w-3.5" aria-hidden="true" /> Natural Events ({events.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setTab("seismic")}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition",
+              tab === "seismic" ? "bg-orange-500/15 text-orange-200 border border-orange-400/35" : "text-slate-400 hover:text-white border border-transparent"
+            )}
+          >
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" /> Seismic Activity ({quakes.length})
+          </button>
         </div>
 
         <ProvenanceBadge
-          status={tab === "news" ? (data?.news.meta.status ?? "SAMPLE") : (data?.events.meta.status ?? "SAMPLE")}
-          source={tab === "news" ? data?.news.meta.source : "NASA EONET v3"}
+          status={
+            tab === "news"
+              ? (data?.news.meta.status ?? "SAMPLE")
+              : tab === "events"
+                ? (data?.events.meta.status ?? "SAMPLE")
+                : (seismicEnv?.meta.status ?? "SAMPLE")
+          }
+          source={
+            tab === "news"
+              ? data?.news.meta.source
+              : tab === "events"
+                ? "NASA EONET v3"
+                : "USGS Seismic Feed"
+          }
         />
       </div>
 
@@ -214,7 +259,7 @@ export default function NewsPage() {
             </div>
           )}
         </>
-      ) : (
+      ) : tab === "events" ? (
         <div className="space-y-5">
           <div className="glass-panel rounded-2xl p-4">
             <WorldMap
@@ -252,7 +297,142 @@ export default function NewsPage() {
             ))}
           </div>
         </div>
+      ) : (
+        <div className="space-y-5">
+          <div className="glass-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap gap-2 text-xs font-mono">
+              {(["all", "2.5", "4.5"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setQuakeMag(m)}
+                  aria-pressed={quakeMag === m}
+                  className={cn(
+                    "rounded-lg border px-3 py-1.5 transition",
+                    quakeMag === m
+                      ? "border-orange-400/60 bg-orange-500/15 text-orange-200"
+                      : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+                  )}
+                >
+                  {m === "all" ? "All Mags" : `M ${m}+`}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2 text-xs font-mono">
+              {(["day", "week"] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => setQuakePeriod(p)}
+                  aria-pressed={quakePeriod === p}
+                  className={cn(
+                    "rounded-lg border px-3 py-1.5 transition",
+                    quakePeriod === p
+                      ? "border-cyan-400/50 bg-cyan-400/15 text-cyan-200"
+                      : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+                  )}
+                >
+                  {p === "day" ? "Past 24h" : "Past 7d"}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="glass-panel rounded-2xl p-4">
+            <WorldMap
+              height="380px"
+              markers={quakes.slice(0, 60).map((q) => ({
+                id: q.id,
+                lat: q.lat,
+                lng: q.lng,
+                label: q.title,
+                sublabel: `Depth ${q.depthKm} km · ${formatRelativeTime(q.time)}`,
+                color: q.magnitude >= 5.5 ? "#ef4444" : q.magnitude >= 4.0 ? "#f97316" : "#facc15",
+              }))}
+            />
+          </div>
+
+          <div className="glass-panel rounded-2xl overflow-hidden">
+            {loadingQuakes ? (
+              <div className="p-10 text-center text-sm text-slate-400">Loading USGS seismic feed…</div>
+            ) : quakes.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-400">
+                No earthquakes reported matching these filters.
+              </div>
+            ) : (
+              <div tabIndex={0} role="region" aria-label="Live earthquakes table" className="atlas-table-wrapper max-h-[520px]">
+                <table className="atlas-table w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-white/[0.08] font-mono uppercase tracking-wider text-slate-400">
+                      <th scope="col" className="px-4 py-3">Mag</th>
+                      <th scope="col" className="px-4 py-3">Location</th>
+                      <th scope="col" className="px-4 py-3 text-right">Depth</th>
+                      <th scope="col" className="px-4 py-3">When</th>
+                      <th scope="col" className="px-4 py-3 text-right">Inspect</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.05]">
+                    {quakes.map((q) => (
+                      <tr key={q.id} className="hover:bg-orange-400/[0.05]">
+                        <td className="px-4 py-3 font-mono font-bold">
+                          <span
+                            className={
+                              q.magnitude >= 5.5
+                                ? "text-rose-400"
+                                : q.magnitude >= 4.0
+                                  ? "text-orange-300"
+                                  : "text-amber-300"
+                            }
+                          >
+                            M {q.magnitude.toFixed(1)}
+                          </span>
+                        </td>
+                        <th scope="row" className="px-4 py-3 font-medium text-white">
+                          {q.place}
+                          {q.tsunami && (
+                            <span className="ml-2 rounded border border-rose-400/40 bg-rose-500/15 px-1.5 py-0.5 font-mono text-[9px] text-rose-200">
+                              Tsunami
+                            </span>
+                          )}
+                        </th>
+                        <td className="px-4 py-3 text-right font-mono text-slate-300">{q.depthKm} km</td>
+                        <td className="px-4 py-3 font-mono text-slate-400">{formatRelativeTime(q.time)}</td>
+                        <td className="px-4 py-3 text-right">
+                          <div className="inline-flex items-center gap-3">
+                            <Link
+                              href={`/globe?lat=${q.lat}&lng=${q.lng}&name=${encodeURIComponent(q.place)}`}
+                              className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200"
+                            >
+                              <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              Map
+                            </Link>
+                            <a
+                              href={q.url}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-0.5 text-slate-300 hover:text-white"
+                            >
+                              USGS <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                            </a>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
       )}
     </div>
+  );
+}
+
+export default function NewsPage() {
+  return (
+    <Suspense fallback={<div className="mx-auto max-w-[1440px] px-4 py-16 text-center text-sm text-slate-400">Loading live data feeds…</div>}>
+      <NewsContent />
+    </Suspense>
   );
 }

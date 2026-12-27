@@ -73,4 +73,17 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
   });
+
+  test("dashboard shows synchronized world clocks and seismic KPI", async ({ page }) => {
+    await page.goto("/dashboard");
+    await expect(page.getByRole("region", { name: /world clocks/i })).toBeVisible();
+    await expect(page.getByText(/India \(IST\)/i)).toBeVisible();
+    await expect(page.getByText(/Earthquakes \(M2\.5\+ 24h\)/i)).toBeVisible();
+  });
+
+  test("news page seismic tab displays USGS earthquake table", async ({ page }) => {
+    await page.goto("/news?tab=seismic");
+    await expect(page.getByRole("button", { name: /Seismic Activity/i })).toBeVisible();
+    await expect(page.getByText(/USGS Seismic Feed/i)).toBeVisible();
+  });
 });

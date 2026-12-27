@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { DEFAULT_CITIES } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
+import { AirQualityAlert } from "@/components/ui/AirQualityAlert";
 import { TelemetryChart } from "@/components/charts/TelemetryChart";
 import { WeatherRadarMap } from "@/components/maps/WeatherRadarMap";
 import { formatCoords } from "@/lib/utilities/format";
@@ -261,6 +262,11 @@ function WeatherContent() {
         </div>
       ) : (
         <>
+          <AirQualityAlert
+            aqi={w.airQuality?.usAqi}
+            locationName={w.locationName}
+            pm25={w.airQuality?.pm25}
+          />
           <div className="grid gap-6 lg:grid-cols-12">
             {/* Current Telemetry */}
             <div className="lg:col-span-5 glass-panel rounded-2xl p-6 space-y-5">

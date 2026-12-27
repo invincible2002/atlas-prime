@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
+import { WorldClockBar } from "@/components/layout/WorldClockBar";
 import { TelemetryChart } from "@/components/charts/TelemetryChart";
 import { WorldMap } from "@/components/maps/WorldMap";
 import { DEFAULT_CITIES } from "@/constants/globe";
@@ -21,6 +22,7 @@ import { formatCompactNumber, formatCoords, formatRelativeTime } from "@/lib/uti
 import type {
   ApiEnvelope,
   CountrySummary,
+  EarthquakeEvent,
   IssTelemetry,
   NaturalEvent,
   NewsItem,
@@ -41,6 +43,12 @@ export default function DashboardPage() {
     queryKey: ["dashboard-news-events"],
     queryFn: async () => (await fetch("/api/news")).json(),
     staleTime: 5 * 60_000,
+  });
+
+  const { data: quakesEnv } = useQuery<ApiEnvelope<EarthquakeEvent[]>>({
+    queryKey: ["dashboard-seismic"],
+    queryFn: async () => (await fetch("/api/seismic?mag=2.5&period=day")).json(),
+    staleTime: 2 * 60_000,
   });
 
   const { data: issEnv } = useQuery<ApiEnvelope<IssTelemetry | null>>({
@@ -87,6 +95,7 @@ export default function DashboardPage() {
   }, [countries]);
 
   const events = useMemo(() => newsBundle?.events.data ?? [], [newsBundle]);
+  const quakes = quakesEnv?.data ?? [];
   const news = newsBundle?.news.data ?? [];
   const iss = issEnv?.data ?? null;
 
@@ -127,16 +136,19 @@ export default function DashboardPage() {
             Launch 3D Globe
           </Link>
           <Link
-            href="/analytics"
+            href="/compare"
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white hover:border-cyan-400/40"
           >
-            Analytics Center
+            Compare Locations
           </Link>
         </div>
       </div>
 
+      {/* Synchronized World Clocks */}
+      <WorldClockBar />
+
       {/* KPI Strip */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <div className="glass-panel rounded-2xl p-5">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-400">World Population</span>
@@ -175,6 +187,22 @@ export default function DashboardPage() {
             <ProvenanceBadge status={newsBundle?.events.meta.status ?? "SAMPLE"} source="NASA EONET v3" />
           </div>
         </div>
+
+        <Link href="/news?tab=seismic" className="glass-panel glass-panel-hover rounded-2xl p-5 block">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-slate-400">Earthquakes (M2.5+ 24h)</span>
+            <Activity className="h-4 w-4 text-orange-400" aria-hidden="true" />
+          </div>
+          <p className="mt-2 text-2xl font-bold font-mono text-white">
+            {quakesEnv ? quakes.length : "…"}
+          </p>
+          <div className="mt-2">
+            <ProvenanceBadge
+              status={quakesEnv?.meta.status ?? "SAMPLE"}
+              source={quakes[0] ? `Max M${quakes[0].magnitude.toFixed(1)}` : "USGS"}
+            />
+          </div>
+        </Link>
 
         <div className="glass-panel rounded-2xl p-5">
           <div className="flex items-center justify-between">

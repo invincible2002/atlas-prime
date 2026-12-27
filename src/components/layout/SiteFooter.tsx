@@ -35,8 +35,9 @@ export function SiteFooter() {
             </h2>
             <ul className="space-y-2 text-sm text-slate-400">
               <li><Link href="/news" className="hover:text-white transition">Global News & Events</Link></li>
-              <li><Link href="/weather" className="hover:text-white transition">Weather & Environment</Link></li>
-              <li><Link href="/satellites" className="hover:text-white transition">Satellites & Space</Link></li>
+              <li><Link href="/weather" className="hover:text-white transition">Weather &amp; Live Radar</Link></li>
+              <li><Link href="/compare" className="hover:text-white transition">Compare Locations</Link></li>
+              <li><Link href="/satellites" className="hover:text-white transition">Satellites &amp; Space</Link></li>
               <li><Link href="/assistant" className="hover:text-white transition">AI Intelligence Assistant</Link></li>
             </ul>
           </div>

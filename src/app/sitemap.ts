@@ -9,6 +9,7 @@ const CORE_ROUTES = [
   { path: "/countries", priority: 0.9, changeFrequency: "weekly" as const },
   { path: "/news", priority: 0.85, changeFrequency: "hourly" as const },
   { path: "/weather", priority: 0.85, changeFrequency: "hourly" as const },
+  { path: "/compare", priority: 0.8, changeFrequency: "daily" as const },
   { path: "/satellites", priority: 0.8, changeFrequency: "hourly" as const },
   { path: "/analytics", priority: 0.85, changeFrequency: "weekly" as const },
   { path: "/assistant", priority: 0.8, changeFrequency: "weekly" as const },

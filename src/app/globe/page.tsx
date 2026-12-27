@@ -5,6 +5,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Activity,
   ArrowRight,
   Cloud,
   CloudSun,
@@ -30,7 +31,14 @@ import { GLOBE_ARCS, GLOBE_HUBS } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { formatCoords, formatRelativeTime } from "@/lib/utilities/format";
 import { cn } from "@/lib/utilities/cn";
-import type { ApiEnvelope, GlobeHub, IssTelemetry, LocationResult, NaturalEvent } from "@/types";
+import type {
+  ApiEnvelope,
+  EarthquakeEvent,
+  GlobeHub,
+  IssTelemetry,
+  LocationResult,
+  NaturalEvent,
+} from "@/types";
 
 function GlobeExplorerInner() {
   const searchParams = useSearchParams();
@@ -40,11 +48,15 @@ function GlobeExplorerInner() {
   const [flyingStatus, setFlyingStatus] = useState<string | null>(null);
   const [selectedHub, setSelectedHub] = useState<GlobeHub | null>(null);
   const [selectedEvent, setSelectedEvent] = useState<NaturalEvent | null>(null);
+  const [selectedQuake, setSelectedQuake] = useState<EarthquakeEvent | null>(null);
   const [hubFilter, setHubFilter] = useState("");
   const [showClouds, setShowClouds] = useState(true);
   const [showArcs, setShowArcs] = useState(true);
   const [showNightLights, setShowNightLights] = useState(true);
   const [showEvents, setShowEvents] = useState(true);
+  const [showQuakes, setShowQuakes] = useState(true);
+  const [quakeMag, setQuakeMag] = useState<"2.5" | "4.5" | "all">("2.5");
+  const [quakePeriod, setQuakePeriod] = useState<"day" | "week">("day");
   const [autoRotate, setAutoRotate] = useState(true);
   const [reverseLoading, setReverseLoading] = useState(false);
 
@@ -98,8 +110,16 @@ function GlobeExplorerInner() {
     staleTime: 5 * 60_000,
   });
 
+  const { data: quakesEnvelope } = useQuery<ApiEnvelope<EarthquakeEvent[]>>({
+    queryKey: ["usgs-quakes", quakeMag, quakePeriod],
+    queryFn: async () => (await fetch(`/api/seismic?mag=${quakeMag}&period=${quakePeriod}`)).json(),
+    staleTime: 2 * 60_000,
+    enabled: showQuakes,
+  });
+
   const iss = issEnvelope?.data ?? null;
   const events = eventsEnvelope?.data ?? [];
+  const quakes = quakesEnvelope?.data ?? [];
   const filteredHubs = GLOBE_HUBS.filter(
     (h) =>
       h.name.toLowerCase().includes(hubFilter.toLowerCase()) ||
@@ -270,6 +290,7 @@ function GlobeExplorerInner() {
                 { label: "Link Arcs", icon: Network, active: showArcs, toggle: () => setShowArcs((v) => !v) },
                 { label: "City Lights", icon: Sparkles, active: showNightLights, toggle: () => setShowNightLights((v) => !v) },
                 { label: "Live Events", icon: Flame, active: showEvents, toggle: () => setShowEvents((v) => !v) },
+                { label: "Seismic", icon: Activity, active: showQuakes, toggle: () => setShowQuakes((v) => !v) },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
@@ -291,6 +312,29 @@ function GlobeExplorerInner() {
                 );
               })}
             </div>
+            {showQuakes && (
+              <div className="mt-2.5 grid grid-cols-2 gap-2 text-[10px] font-mono">
+                <select
+                  value={quakeMag}
+                  onChange={(e) => setQuakeMag(e.target.value as "2.5" | "4.5" | "all")}
+                  aria-label="Minimum earthquake magnitude"
+                  className="rounded-lg border border-white/12 bg-black/40 px-2 py-1.5 text-slate-200"
+                >
+                  <option value="all">All Mags</option>
+                  <option value="2.5">M 2.5+</option>
+                  <option value="4.5">M 4.5+</option>
+                </select>
+                <select
+                  value={quakePeriod}
+                  onChange={(e) => setQuakePeriod(e.target.value as "day" | "week")}
+                  aria-label="Earthquake time range"
+                  className="rounded-lg border border-white/12 bg-black/40 px-2 py-1.5 text-slate-200"
+                >
+                  <option value="day">Past 24h ({quakes.length})</option>
+                  <option value="week">Past 7d</option>
+                </select>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setAutoRotate((v) => !v)}
@@ -350,6 +394,7 @@ function GlobeExplorerInner() {
                   type="button"
                   onClick={() => {
                     setSelectedEvent(null);
+                    setSelectedQuake(null);
                     setFocusLocation(null);
                     setSelectedHub(hub);
                     setViewMode("globe");
@@ -380,6 +425,7 @@ function GlobeExplorerInner() {
             hubs={GLOBE_HUBS}
             arcs={GLOBE_ARCS}
             events={events}
+            quakes={quakes}
             iss={iss}
             selectedHub={selectedHub}
             focusLocation={focusLocation}
@@ -387,17 +433,26 @@ function GlobeExplorerInner() {
             onSelectHub={(h) => {
               setFocusLocation(null);
               setSelectedEvent(null);
+              setSelectedQuake(null);
               setSelectedHub(h);
             }}
             onSelectEvent={(e) => {
               setFocusLocation(null);
               setSelectedHub(null);
+              setSelectedQuake(null);
               setSelectedEvent(e);
+            }}
+            onSelectQuake={(q) => {
+              setFocusLocation(null);
+              setSelectedHub(null);
+              setSelectedEvent(null);
+              setSelectedQuake(q);
             }}
             showClouds={showClouds}
             showArcs={showArcs}
             showNightLights={showNightLights}
             showEvents={showEvents}
+            showQuakes={showQuakes}
             autoRotate={autoRotate}
             className="h-full w-full absolute inset-0"
           />
@@ -531,7 +586,7 @@ function GlobeExplorerInner() {
         )}
 
         {/* Selected Hub or Natural Event Inspector (when no search location is focused) */}
-        {!focusLocation && (selectedHub || selectedEvent) && (
+        {!focusLocation && (selectedHub || selectedEvent || selectedQuake) && (
           <div className="absolute bottom-5 right-5 z-20 w-[calc(100%-2.5rem)] max-w-sm glass-panel rounded-2xl p-5 border-cyan-400/35">
             {selectedHub ? (
               <>
@@ -624,6 +679,66 @@ function GlobeExplorerInner() {
                   </a>
                 )}
               </>
+            ) : selectedQuake ? (
+              <>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <ProvenanceBadge status="LIVE" source="USGS Seismic" />
+                    <h2 className="mt-2 text-base font-bold text-white">{selectedQuake.title}</h2>
+                    <p className="mt-0.5 font-mono text-[11px] text-orange-300">
+                      M {selectedQuake.magnitude.toFixed(1)} · Depth {selectedQuake.depthKm} km · {formatRelativeTime(selectedQuake.time)}
+                    </p>
+                    <p className="font-mono text-[11px] text-slate-400">
+                      {formatCoords(selectedQuake.lat, selectedQuake.lng)}
+                    </p>
+                    {selectedQuake.tsunami && (
+                      <p className="mt-1.5 inline-flex rounded border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 font-mono text-[10px] text-rose-200">
+                        Tsunami Watch / Alert Flagged
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedQuake(null)}
+                    aria-label="Close earthquake details"
+                    className="rounded-lg p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+                  >
+                    <X className="h-4 w-4" aria-hidden="true" />
+                  </button>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-3">
+                  <a
+                    href={selectedQuake.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-cyan-300 hover:text-cyan-200"
+                  >
+                    USGS Event Report <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFocusLocation({
+                        id: `quake-${selectedQuake.id}`,
+                        name: selectedQuake.place,
+                        displayName: selectedQuake.title,
+                        formattedAddress: `${selectedQuake.place} (M ${selectedQuake.magnitude.toFixed(1)}, Depth ${selectedQuake.depthKm} km)`,
+                        lat: selectedQuake.lat,
+                        lng: selectedQuake.lng,
+                        precision: "COORDINATES",
+                        precisionLabel: "USGS Epicenter",
+                        uncertaintyRadiusMeters: 5000,
+                        source: "Direct Coordinates",
+                      });
+                      setSelectedQuake(null);
+                      setViewMode("street");
+                    }}
+                    className="text-xs font-medium text-slate-300 hover:text-white"
+                  >
+                    Satellite View
+                  </button>
+                </div>
+              </>
             ) : null}
           </div>
         )}
@@ -632,9 +747,10 @@ function GlobeExplorerInner() {
         {viewMode === "globe" && (
           <div className="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-4 rounded-full border border-white/10 bg-[#040914]/80 px-4 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-300 backdrop-blur-md">
             <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-cyan-400" /> Hubs</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-rose-400" /> Natural Events</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 bg-sky-200" /> Live ISS</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-white ring-2 ring-cyan-400" /> Search Target</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-rose-400" /> Events</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-orange-400" /> Seismic</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 bg-sky-200" /> ISS</span>
+            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-white ring-2 ring-cyan-400" /> Target</span>
           </div>
         )}
       </div>

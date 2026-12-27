@@ -6,6 +6,8 @@ interface OpenMeteoForecastRaw {
   latitude: number;
   longitude: number;
   timezone: string;
+  utc_offset_seconds?: number;
+  elevation?: number;
   current?: {
     time: string;
     temperature_2m: number;
@@ -26,6 +28,8 @@ interface OpenMeteoForecastRaw {
     temperature_2m_min: number[];
     precipitation_probability_max: number[];
     wind_speed_10m_max: number[];
+    sunrise?: string[];
+    sunset?: string[];
   };
   hourly?: {
     time: string[];
@@ -89,7 +93,7 @@ export async function getWeatherSnapshot(
       `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}` +
       `&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m` +
       `&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,surface_pressure` +
-      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max` +
+      `&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max,sunrise,sunset` +
       `&timezone=auto&forecast_days=7`;
 
     const aqUrl =
@@ -116,6 +120,8 @@ export async function getWeatherSnapshot(
         windMaxKmh: forecast.daily?.wind_speed_10m_max?.[idx] ?? 0,
         weatherCode: code,
         condition: weatherCodeToLabel(code),
+        sunrise: forecast.daily?.sunrise?.[idx],
+        sunset: forecast.daily?.sunset?.[idx],
       };
     });
 
@@ -135,6 +141,8 @@ export async function getWeatherSnapshot(
       lat: forecast.latitude,
       lng: forecast.longitude,
       timezone: forecast.timezone,
+      utcOffsetSeconds: forecast.utc_offset_seconds,
+      elevationM: forecast.elevation,
       current: {
         temperatureC: c.temperature_2m,
         apparentTemperatureC: c.apparent_temperature,

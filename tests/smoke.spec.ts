@@ -1,0 +1,76 @@
+import { test, expect } from "@playwright/test";
+
+test.describe("ATLAS PRIME Smoke Suite", () => {
+  test("homepage renders brand identity, hero search, and visitor counter", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("ATLAS PRIME");
+    await expect(page.getByText("Discover. Analyze. Understand.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Explore the World/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Enter Intelligence Center/i })).toBeVisible();
+    await expect(page.locator("footer")).toContainText("visitors :");
+  });
+
+  test("core routes load cleanly with HTTP 200", async ({ page }) => {
+    const routes = [
+      "/dashboard",
+      "/globe",
+      "/countries",
+      "/news",
+      "/weather",
+      "/compare",
+      "/satellites",
+      "/analytics",
+      "/assistant",
+      "/about",
+      "/auth",
+    ];
+    for (const route of routes) {
+      const response = await page.goto(route);
+      expect(response?.status(), `Route ${route}`).toBe(200);
+      await expect(page.locator("main")).toBeVisible();
+    }
+  });
+
+  test("SEO & PWA endpoints return valid responses", async ({ request }) => {
+    for (const path of ["/robots.txt", "/sitemap.xml", "/manifest.webmanifest", "/opengraph-image"]) {
+      const res = await request.get(path);
+      expect(res.status(), `Endpoint ${path}`).toBe(200);
+    }
+  });
+
+  test("public API routes return structured JSON", async ({ request }) => {
+    const seismic = await request.get("/api/seismic?mag=2.5&period=day");
+    expect(seismic.status()).toBe(200);
+    const seismicJson = await seismic.json();
+    expect(Array.isArray(seismicJson.data)).toBe(true);
+    expect(seismicJson.meta?.source).toContain("USGS");
+
+    const radar = await request.get("/api/radar");
+    expect(radar.status()).toBe(200);
+    const radarJson = await radar.json();
+    expect(radarJson.meta?.source).toContain("RainViewer");
+
+    const visitors = await request.get("/api/visitors");
+    expect(visitors.status()).toBe(200);
+    const visitorsJson = await visitors.json();
+    expect(typeof visitorsJson.count).toBe("number");
+  });
+
+  test("compare page renders two slots and distance readout", async ({ page }) => {
+    await page.goto("/compare");
+    await expect(page.getByRole("heading", { name: /Compare Locations/i })).toBeVisible();
+    await expect(page.getByText(/Great-Circle Distance/i)).toBeVisible();
+    await expect(page.getByText(/Initial Bearing/i)).toBeVisible();
+  });
+
+  test("command palette opens via keyboard shortcut and filters pages", async ({ page }) => {
+    await page.goto("/about");
+    await page.keyboard.press("Control+k");
+    const dialog = page.getByRole("dialog", { name: /command palette/i });
+    await expect(dialog).toBeVisible();
+    await dialog.locator("input").fill("Compare");
+    await expect(dialog.getByText("Compare Locations")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+  });
+});

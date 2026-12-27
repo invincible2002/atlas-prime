@@ -6,7 +6,7 @@ import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { OrbitControls, Stars } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { getSubsolarPoint } from "@/lib/utilities/solar";
-import type { GlobeArc, GlobeHub, IssTelemetry, LocationResult, NaturalEvent } from "@/types";
+import type { EarthquakeEvent, GlobeArc, GlobeHub, IssTelemetry, LocationResult, NaturalEvent } from "@/types";
 
 const EARTH_RADIUS = 2.05;
 
@@ -57,16 +57,19 @@ interface EarthMeshProps {
   hubs: GlobeHub[];
   arcs: GlobeArc[];
   events?: NaturalEvent[];
+  quakes?: EarthquakeEvent[];
   iss?: IssTelemetry | null;
   selectedHub?: GlobeHub | null;
   focusLocation?: LocationResult | null;
   onFocusArrived?: (location: LocationResult) => void;
   onSelectHub?: (hub: GlobeHub) => void;
   onSelectEvent?: (event: NaturalEvent) => void;
+  onSelectQuake?: (quake: EarthquakeEvent) => void;
   showClouds: boolean;
   showArcs: boolean;
   showNightLights: boolean;
   showEvents: boolean;
+  showQuakes?: boolean;
   autoRotate: boolean;
 }
 
@@ -614,6 +617,12 @@ function EarthScene(props: EarthMeshProps) {
             <EventMarker key={ev.id} event={ev} onSelect={props.onSelectEvent} />
           ))}
 
+        {/* Live USGS Earthquakes */}
+        {props.showQuakes &&
+          props.quakes?.slice(0, 50).map((q) => (
+            <QuakeMarker key={q.id} quake={q} onSelect={props.onSelectQuake} />
+          ))}
+
         {/* Live ISS marker */}
         {props.iss && <IssMarker iss={props.iss} />}
 
@@ -645,6 +654,60 @@ function EarthScene(props: EarthMeshProps) {
   );
 }
 
+function QuakeMarker({
+  quake,
+  onSelect,
+}: {
+  quake: EarthquakeEvent;
+  onSelect?: (quake: EarthquakeEvent) => void;
+}) {
+  const ringRef = useRef<THREE.Mesh>(null);
+  const pos = useMemo(
+    () => latLngToVector3(quake.lat, quake.lng, EARTH_RADIUS + 0.024),
+    [quake.lat, quake.lng]
+  );
+  const quat = useMemo(() => {
+    const q = new THREE.Quaternion();
+    q.setFromUnitVectors(new THREE.Vector3(0, 0, 1), pos.clone().normalize());
+    return q;
+  }, [pos]);
+
+  const magNorm = Math.max(0.25, Math.min(1.5, (quake.magnitude - 1.5) / 4));
+  const color = quake.magnitude >= 5.5 ? "#ef4444" : quake.magnitude >= 4.0 ? "#f97316" : "#facc15";
+
+  useFrame(({ clock }) => {
+    if (!ringRef.current) return;
+    const cycle = (clock.getElapsedTime() * (0.65 + magNorm * 0.4) + Math.abs(quake.lng) * 0.05) % 1;
+    const scale = 0.8 + cycle * (1.2 + magNorm * 0.8);
+    ringRef.current.scale.set(scale, scale, 1);
+    (ringRef.current.material as THREE.MeshBasicMaterial).opacity = Math.max(0.05, 0.78 * (1 - cycle));
+  });
+
+  return (
+    <group position={pos} quaternion={quat}>
+      <mesh
+        onClick={(e) => {
+          e.stopPropagation();
+          onSelect?.(quake);
+        }}
+        onPointerOver={() => {
+          document.body.style.cursor = "pointer";
+        }}
+        onPointerOut={() => {
+          document.body.style.cursor = "auto";
+        }}
+      >
+        <circleGeometry args={[0.018 + magNorm * 0.022, 16]} />
+        <meshBasicMaterial color={color} side={THREE.DoubleSide} />
+      </mesh>
+      <mesh ref={ringRef}>
+        <ringGeometry args={[0.026 + magNorm * 0.018, 0.036 + magNorm * 0.022, 24]} />
+        <meshBasicMaterial color={color} side={THREE.DoubleSide} transparent opacity={0.75} depthWrite={false} />
+      </mesh>
+    </group>
+  );
+}
+
 export interface EarthCanvasProps extends Partial<EarthMeshProps> {
   hubs: GlobeHub[];
   arcs: GlobeArc[];
@@ -655,16 +718,19 @@ export function EarthCanvas({
   hubs,
   arcs,
   events = [],
+  quakes = [],
   iss = null,
   selectedHub = null,
   focusLocation = null,
   onFocusArrived,
   onSelectHub,
   onSelectEvent,
+  onSelectQuake,
   showClouds = true,
   showArcs = true,
   showNightLights = true,
   showEvents = true,
+  showQuakes = false,
   autoRotate = true,
   className,
 }: EarthCanvasProps) {
@@ -684,16 +750,19 @@ export function EarthCanvas({
           hubs={hubs}
           arcs={arcs}
           events={events}
+          quakes={quakes}
           iss={iss}
           selectedHub={selectedHub}
           focusLocation={focusLocation}
           onFocusArrived={onFocusArrived}
           onSelectHub={onSelectHub}
           onSelectEvent={onSelectEvent}
+          onSelectQuake={onSelectQuake}
           showClouds={showClouds}
           showArcs={showArcs}
           showNightLights={showNightLights}
           showEvents={showEvents}
+          showQuakes={showQuakes}
           autoRotate={autoRotate}
         />
       </Canvas>

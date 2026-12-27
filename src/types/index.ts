@@ -77,6 +77,8 @@ export interface WeatherSnapshot {
   lat: number;
   lng: number;
   timezone: string;
+  utcOffsetSeconds?: number;
+  elevationM?: number;
   current: {
     temperatureC: number;
     apparentTemperatureC: number;
@@ -99,6 +101,8 @@ export interface WeatherSnapshot {
     windMaxKmh: number;
     weatherCode: number;
     condition: string;
+    sunrise?: string;
+    sunset?: string;
   }>;
   hourly: Array<{
     time: string;
@@ -277,6 +281,32 @@ export interface LocationSearchResponse {
   detectedPinCode?: string;
   detectedCoordinates?: { lat: number; lng: number };
   limitationNote?: string;
+  fetchedAt: string;
+}
+
+export interface EarthquakeEvent {
+  id: string;
+  title: string;
+  place: string;
+  magnitude: number;
+  depthKm: number;
+  lat: number;
+  lng: number;
+  time: string;
+  url: string;
+  tsunami: boolean;
+  alert?: string | null;
+}
+
+export interface RadarFrame {
+  time: number;
+  path: string;
+}
+
+export interface RadarMeta {
+  host: string;
+  past: RadarFrame[];
+  nowcast: RadarFrame[];
   fetchedAt: string;
 }
 

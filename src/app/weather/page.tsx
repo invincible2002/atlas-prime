@@ -1,14 +1,28 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { CloudSun, Droplets, Gauge, Search, Wind, Leaf } from "lucide-react";
+import {
+  ArrowLeftRight,
+  CloudSun,
+  Droplets,
+  Gauge,
+  Leaf,
+  Mountain,
+  Search,
+  Star,
+  Sunrise,
+  Sunset,
+  Wind,
+} from "lucide-react";
 import { DEFAULT_CITIES } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { TelemetryChart } from "@/components/charts/TelemetryChart";
-import { WorldMap } from "@/components/maps/WorldMap";
+import { WeatherRadarMap } from "@/components/maps/WeatherRadarMap";
 import { formatCoords } from "@/lib/utilities/format";
+import { formatUtcOffset } from "@/lib/utilities/geo";
 import type { ApiEnvelope, WeatherSnapshot } from "@/types";
 
 interface GeoResult {
@@ -20,16 +34,54 @@ interface GeoResult {
   lng: number;
 }
 
+interface FavoriteCity {
+  name: string;
+  country: string;
+  lat: number;
+  lng: number;
+}
+
+const FAV_KEY = "atlas_weather_favorites_v1";
+
+function loadFavorites(): FavoriteCity[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FAV_KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 function WeatherContent() {
   const sp = useSearchParams();
-  const [selected, setSelected] = useState({
+  const [selected, setSelected] = useState<FavoriteCity>({
     name: sp.get("name") || "New Delhi",
     country: sp.get("country") || "India",
     lat: Number(sp.get("lat")) || 28.6139,
     lng: Number(sp.get("lng")) || 77.209,
   });
+  const [favorites, setFavorites] = useState<FavoriteCity[]>(() => loadFavorites());
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+
+  const isFavorite = favorites.some(
+    (f) => Math.abs(f.lat - selected.lat) < 0.05 && Math.abs(f.lng - selected.lng) < 0.05
+  );
+
+  const toggleFavorite = () => {
+    const next = isFavorite
+      ? favorites.filter(
+          (f) => !(Math.abs(f.lat - selected.lat) < 0.05 && Math.abs(f.lng - selected.lng) < 0.05)
+        )
+      : [selected, ...favorites].slice(0, 8);
+    setFavorites(next);
+    try {
+      localStorage.setItem(FAV_KEY, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const { data: geoRes } = useQuery<{ data: GeoResult[] }>({
     queryKey: ["weather-geo", searchQuery],
@@ -48,31 +100,91 @@ function WeatherContent() {
     staleTime: 5 * 60_000,
   });
 
-  const w = weatherEnv?.data ?? null;
+  const { data: favTemps } = useQuery<Record<string, number | null>>({
+    queryKey: ["weather-fav-temps", favorites.map((f) => `${f.lat.toFixed(2)},${f.lng.toFixed(2)}`).join("|")],
+    queryFn: async () => {
+      const entries = await Promise.all(
+        favorites.slice(0, 6).map(async (f) => {
+          try {
+            const r = await fetch(`/api/weather?lat=${f.lat}&lng=${f.lng}&name=${encodeURIComponent(f.name)}`);
+            const j = (await r.json()) as ApiEnvelope<WeatherSnapshot | null>;
+            return [f.name, j.data?.current.temperatureC ?? null] as const;
+          } catch {
+            return [f.name, null] as const;
+          }
+        })
+      );
+      return Object.fromEntries(entries);
+    },
+    enabled: favorites.length > 0,
+    staleTime: 10 * 60_000,
+  });
 
+  const w = weatherEnv?.data ?? null;
   const hourlyData = (w?.hourly ?? []).slice(0, 18).map((h) => ({
     label: h.time.split("T")[1]?.slice(0, 5) ?? h.time,
     temp: h.temperatureC,
     wind: h.windSpeedKmh,
   }));
 
+  const formatSun = (iso?: string) => (iso?.split("T")[1]?.slice(0, 5) ?? "—");
+
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-cyan-400">
-            Meteorology & Environment
+            Meteorology &amp; Environment
           </p>
           <h1 className="mt-1 text-3xl font-bold text-white tracking-tight flex items-center gap-2.5">
             <CloudSun className="h-7 w-7 text-cyan-400" aria-hidden="true" />
-            Weather Monitoring
+            Weather &amp; Live Radar
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Real-time conditions, 7-day forecasts, atmospheric pressure, wind, and air quality via Open-Meteo.
+            Real-time conditions, animated precipitation radar, 7-day forecasts, sunrise/sunset, and air quality.
           </p>
         </div>
-        <ProvenanceBadge status={weatherEnv?.meta.status ?? "SAMPLE"} source="Open-Meteo API" />
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/compare"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-400/40"
+          >
+            <ArrowLeftRight className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
+            Compare 2 Locations
+          </Link>
+          <ProvenanceBadge status={weatherEnv?.meta.status ?? "SAMPLE"} source="Open-Meteo API" />
+        </div>
       </div>
+
+      {/* Saved Favorites Strip */}
+      {favorites.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-amber-300 inline-flex items-center gap-1 mr-1">
+            <Star className="h-3 w-3 fill-amber-300" aria-hidden="true" />
+            Saved
+          </span>
+          {favorites.map((fav) => {
+            const temp = favTemps?.[fav.name];
+            return (
+              <button
+                key={`${fav.name}-${fav.lat}`}
+                type="button"
+                onClick={() => setSelected(fav)}
+                className={`inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs transition ${
+                  selected.name === fav.name
+                    ? "border-amber-400/55 bg-amber-500/15 text-amber-100"
+                    : "border-white/12 bg-white/[0.03] text-slate-300 hover:border-cyan-400/40"
+                }`}
+              >
+                <span className="font-medium">{fav.name}</span>
+                {typeof temp === "number" && (
+                  <span className="font-mono text-cyan-300">{temp.toFixed(1)}°C</span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Location Search & Quick Presets */}
       <div className="glass-panel rounded-2xl p-4 space-y-3">
@@ -91,7 +203,7 @@ function WeatherContent() {
               type="search"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search any city worldwide…"
+              placeholder="Search any city or village worldwide…"
               className="w-full rounded-xl border border-white/12 bg-black/40 pl-9 pr-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-cyan-400"
             />
           </div>
@@ -152,14 +264,32 @@ function WeatherContent() {
           <div className="grid gap-6 lg:grid-cols-12">
             {/* Current Telemetry */}
             <div className="lg:col-span-5 glass-panel rounded-2xl p-6 space-y-5">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-mono text-xs text-cyan-400">
+                    {formatCoords(w.lat, w.lng)} · {formatUtcOffset(w.utcOffsetSeconds)}
+                  </p>
+                  <h2 className="mt-1 text-2xl font-bold text-white">
+                    {w.locationName}{w.country ? `, ${w.country}` : ""}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleFavorite}
+                  aria-pressed={isFavorite}
+                  aria-label={isFavorite ? `Remove ${w.locationName} from favorites` : `Save ${w.locationName} to favorites`}
+                  className={`rounded-xl border p-2 transition ${
+                    isFavorite
+                      ? "border-amber-400/50 bg-amber-500/15 text-amber-300"
+                      : "border-white/12 bg-white/[0.04] text-slate-400 hover:text-amber-300"
+                  }`}
+                >
+                  <Star className={`h-4 w-4 ${isFavorite ? "fill-amber-300" : ""}`} aria-hidden="true" />
+                </button>
+              </div>
+
               <div>
-                <p className="font-mono text-xs text-cyan-400">
-                  {formatCoords(w.lat, w.lng)} · {w.timezone}
-                </p>
-                <h2 className="mt-1 text-2xl font-bold text-white">
-                  {w.locationName}{w.country ? `, ${w.country}` : ""}
-                </h2>
-                <p className="mt-4 text-6xl font-mono font-bold text-cyan-300">
+                <p className="text-6xl font-mono font-bold text-cyan-300">
                   {w.current.temperatureC.toFixed(1)}°C
                 </p>
                 <p className="mt-1 text-base text-slate-200">
@@ -198,6 +328,24 @@ function WeatherContent() {
                     </span>
                   </div>
                 </div>
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 flex items-center gap-2.5">
+                  <Sunrise className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                  <div>
+                    <span className="block text-slate-400">Sunrise / Sunset</span>
+                    <span className="font-mono text-xs text-white">
+                      {formatSun(w.daily?.[0]?.sunrise)} / {formatSun(w.daily?.[0]?.sunset)}
+                    </span>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 flex items-center gap-2.5">
+                  <Mountain className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+                  <div>
+                    <span className="block text-slate-400">Elevation</span>
+                    <span className="font-mono text-sm text-white">
+                      {w.elevationM !== undefined ? `${Math.round(w.elevationM)} m` : "—"}
+                    </span>
+                  </div>
+                </div>
               </div>
 
               {w.airQuality && (
@@ -210,30 +358,15 @@ function WeatherContent() {
               )}
             </div>
 
-            {/* Map */}
-            <div className="lg:col-span-7 glass-panel rounded-2xl p-4 space-y-3">
-              <h2 className="text-sm font-semibold text-white">Station Coordinates Map</h2>
-              <WorldMap
-                center={[w.lng, w.lat]}
-                zoom={4.2}
-                height="340px"
-                markers={[
-                  {
-                    id: "active-station",
-                    lat: w.lat,
-                    lng: w.lng,
-                    label: `${w.locationName} (${w.current.temperatureC.toFixed(1)}°C)`,
-                    sublabel: w.current.condition,
-                    color: "#22d3ee",
-                  },
-                ]}
-              />
+            {/* Live RainViewer Precipitation Radar Map */}
+            <div className="lg:col-span-7 glass-panel rounded-2xl p-4">
+              <WeatherRadarMap lat={w.lat} lng={w.lng} label={w.locationName} height="390px" />
             </div>
           </div>
 
           {/* Hourly Chart */}
           <div className="glass-panel rounded-2xl p-5 space-y-3">
-            <h2 className="text-base font-semibold text-white">Hourly Temperature (°C) & Wind (km/h)</h2>
+            <h2 className="text-base font-semibold text-white">Hourly Temperature (°C) &amp; Wind (km/h)</h2>
             <TelemetryChart
               data={hourlyData}
               type="line"
@@ -258,6 +391,10 @@ function WeatherContent() {
                 </p>
                 <p className="font-mono text-[10px] text-sky-300/80">
                   Rain {d.precipitationProbPct}% · {d.windMaxKmh.toFixed(0)} km/h
+                </p>
+                <p className="font-mono text-[9px] text-slate-500 inline-flex items-center justify-center gap-1">
+                  <Sunset className="h-2.5 w-2.5 text-amber-400/70" aria-hidden="true" />
+                  {formatSun(d.sunset)}
                 </p>
               </div>
             ))}

@@ -194,4 +194,20 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByText("RainViewer Public Radar")).toBeVisible();
     await expect(page.getByText("NASA GIBS IMERG")).toBeVisible();
   });
+
+  test("countries directory and detail page render KPIs, density, CO2, and quick links", async ({ page }) => {
+    await page.goto("/countries");
+    await expect(page.getByRole("heading", { name: /Explore Nations/i })).toBeVisible();
+    await expect(page.getByText("Combined Population")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Export CSV/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /UN Members Only/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Saved Only/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Density/i })).toBeVisible();
+
+    await page.goto("/countries/IND");
+    await expect(page.getByRole("heading", { name: "India", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /GDP per Capita \(USD\)/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /CO₂ Emissions per Capita/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Compare", exact: true })).toBeVisible();
+  });
 });

@@ -23,6 +23,7 @@ interface WorldMapProps {
   onSelectMarker?: (marker: MapMarker) => void;
   className?: string;
   showOrbitTrack?: Array<[number, number]>;
+  routeSegments?: Array<Array<[number, number]>>;
 }
 
 function WorldMapInner({
@@ -33,6 +34,7 @@ function WorldMapInner({
   onSelectMarker,
   className = "",
   showOrbitTrack,
+  routeSegments,
 }: WorldMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -184,6 +186,59 @@ function WorldMapInner({
       map.once("load", addTrack);
     }
   }, [showOrbitTrack]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const updateRoute = () => {
+      const coords = (routeSegments ?? []).filter((seg) => seg.length >= 2);
+      const geojson: GeoJSON.Feature<GeoJSON.MultiLineString> = {
+        type: "Feature",
+        properties: {},
+        geometry: {
+          type: "MultiLineString",
+          coordinates: coords,
+        },
+      };
+      const existing = map.getSource("route-arc") as maplibregl.GeoJSONSource | undefined;
+      if (existing) {
+        existing.setData(geojson);
+      } else if (coords.length > 0) {
+        map.addSource("route-arc", { type: "geojson", data: geojson });
+        map.addLayer({
+          id: "route-arc-glow",
+          type: "line",
+          source: "route-arc",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#38bdf8",
+            "line-width": 7,
+            "line-opacity": 0.22,
+            "line-blur": 4,
+          },
+        });
+        map.addLayer({
+          id: "route-arc-line",
+          type: "line",
+          source: "route-arc",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#22d3ee",
+            "line-width": 2.2,
+            "line-dasharray": [2.5, 1.5],
+            "line-opacity": 0.92,
+          },
+        });
+      }
+    };
+
+    if (map.isStyleLoaded()) {
+      updateRoute();
+    } else {
+      map.once("load", updateRoute);
+    }
+  }, [routeSegments]);
 
   return (
     <div

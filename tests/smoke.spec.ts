@@ -56,11 +56,19 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     expect(typeof visitorsJson.count).toBe("number");
   });
 
-  test("compare page renders two slots and distance readout", async ({ page }) => {
+  test("compare page renders route map, share button, presets, and charts", async ({ page }) => {
     await page.goto("/compare");
     await expect(page.getByRole("heading", { name: /Compare Locations/i })).toBeVisible();
     await expect(page.getByText(/Great-Circle Distance/i)).toBeVisible();
     await expect(page.getByText(/Initial Bearing/i)).toBeVisible();
+    await expect(page.getByText(/Est\. Direct Flight/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Geodesic Great-Circle Corridor/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /7-Day Precipitation Probability/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Share Link/i })).toBeVisible();
+    await page.getByRole("button", { name: /Mumbai ↔ London/i }).click();
+    await expect(page).toHaveURL(/aName=Mumbai/);
+    await expect(page.getByRole("heading", { name: "Mumbai", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "London", exact: true })).toBeVisible();
   });
 
   test("command palette opens via keyboard shortcut and filters pages", async ({ page }) => {

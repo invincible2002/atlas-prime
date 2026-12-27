@@ -8,22 +8,27 @@ def render_icon(size: int, filename: str) -> None:
     scale = 4
     s = size * scale
     img = Image.new("RGBA", (s, s), (3, 6, 13, 255))
-    draw = ImageDraw.Draw(img, "RGBA")
 
-    # Subtle radial background glow
+    # Subtle radial sapphire glow composited cleanly over dark-space background
+    glow = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow, "RGBA")
     cx, cy = s // 2, s // 2
-    max_r = int(s * 0.46)
-    for r in range(max_r, 0, -max(1, s // 80)):
-        t = 1 - r / max_r
-        alpha = int(52 * (t ** 1.8))
-        draw.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(18, 92, 168, alpha))
+    max_r = int(s * 0.45)
+    for r in range(max_r, 0, -max(2, s // 60)):
+        t = 1.0 - r / max_r
+        alpha = int(12 * (t ** 1.5))
+        gd.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(24, 118, 210, alpha))
+    img = Image.alpha_composite(img, glow)
+
+    rings = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(rings, "RGBA")
 
     # Outer orbital ring
     ring_r = int(s * 0.34)
     ring_w = max(2, int(s * 0.028))
     draw.ellipse(
         (cx - ring_r, cy - ring_r, cx + ring_r, cy + ring_r),
-        outline=(34, 211, 238, 175),
+        outline=(34, 211, 238, 195),
         width=ring_w,
     )
 
@@ -31,9 +36,10 @@ def render_icon(size: int, filename: str) -> None:
     mr_x = int(s * 0.145)
     draw.ellipse(
         (cx - mr_x, cy - ring_r, cx + mr_x, cy + ring_r),
-        outline=(45, 126, 255, 145),
+        outline=(59, 130, 246, 165),
         width=max(2, int(s * 0.02)),
     )
+    img = Image.alpha_composite(img, rings)
 
     # Tilted orbital ellipse drawn on separate layer and rotated
     orbit = Image.new("RGBA", (s, s), (0, 0, 0, 0))
@@ -42,31 +48,33 @@ def render_icon(size: int, filename: str) -> None:
     or_y = int(s * 0.15)
     od.ellipse(
         (cx - or_x, cy - or_y, cx + or_x, cy + or_y),
-        outline=(34, 211, 238, 225),
-        width=max(2, int(s * 0.022)),
+        outline=(34, 211, 238, 235),
+        width=max(2, int(s * 0.024)),
     )
     orbit = orbit.rotate(24, resample=Image.Resampling.BICUBIC)
-    img.alpha_composite(orbit)
+    img = Image.alpha_composite(img, orbit)
 
-    # Inner core reticle
+    # Inner core reticle + satellite dot
+    core = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(core, "RGBA")
     core_r = int(s * 0.095)
-    draw.ellipse(
+    cd.ellipse(
         (cx - core_r, cy - core_r, cx + core_r, cy + core_r),
         fill=(3, 6, 13, 255),
         outline=(34, 211, 238, 255),
         width=max(2, int(s * 0.028)),
     )
     dot_r = int(s * 0.036)
-    draw.ellipse((cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r), fill=(34, 211, 238, 255))
+    cd.ellipse((cx - dot_r, cy - dot_r, cx + dot_r, cy + dot_r), fill=(34, 211, 238, 255))
 
-    # Satellite node dot along tilted orbit
     ang = math.radians(-24)
     sx = cx + int(or_x * 0.88 * math.cos(ang))
     sy = cy + int(or_x * 0.88 * math.sin(ang))
     sat_r = int(s * 0.044)
-    draw.ellipse((sx - sat_r, sy - sat_r, sx + sat_r, sy + sat_r), fill=(103, 232, 249, 255))
+    cd.ellipse((sx - sat_r, sy - sat_r, sx + sat_r, sy + sat_r), fill=(165, 243, 252, 255))
+    img = Image.alpha_composite(img, core)
 
-    out = img.resize((size, size), Image.Resampling.LANCZOS)
+    out = img.resize((size, size), Image.Resampling.LANCZOS).convert("RGB")
     out.save(filename, "PNG", optimize=True)
     print(f"Generated {filename} ({size}x{size})")
 

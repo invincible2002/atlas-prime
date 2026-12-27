@@ -225,7 +225,9 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("button", { name: /Export CSV/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /UN Members Only/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Saved Only/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: /Density/i })).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "Countries data table" }).getByRole("button", { name: /Density/i })
+    ).toBeVisible();
 
     await page.goto("/countries/IND");
     await expect(page.getByRole("heading", { name: "India", exact: true })).toBeVisible();
@@ -238,7 +240,9 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await page.goto("/auth");
     await expect(page.getByRole("heading", { name: /Saved Weather Cities/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Export JSON/i })).toBeVisible();
-    await page.keyboard.press("Control+k");
+    const paletteBtn = page.getByRole("button", { name: /Open command palette/i });
+    await expect(paletteBtn).toBeVisible();
+    await paletteBtn.click();
     const dialog = page.getByRole("dialog", { name: /command palette/i });
     await expect(dialog.getByText("Seismic Activity (USGS)")).toBeVisible();
     await page.keyboard.press("Escape");

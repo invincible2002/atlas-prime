@@ -3,11 +3,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArrowLeftRight,
+  ArrowRight,
   BarChart3,
   Bot,
   CloudSun,
   Command,
+  Crosshair,
   Globe2,
+  Info,
   Loader2,
   MapPin,
   Newspaper,
@@ -16,8 +20,6 @@ import {
   Search,
   User,
   X,
-  ArrowRight,
-  Info,
 } from "lucide-react";
 import { GLOBE_HUBS } from "@/constants/globe";
 import { cn } from "@/lib/utilities/cn";
@@ -28,8 +30,9 @@ interface ActionItem {
   label: string;
   subtitle: string;
   href: string;
-  group: "Pages" | "Hubs" | "Saved";
+  group: "Coordinates" | "Locations" | "Saved" | "Pages" | "Hubs";
   icon: typeof Globe2;
+  badge?: string;
 }
 
 const PAGE_ACTIONS: ActionItem[] = [
@@ -40,7 +43,7 @@ const PAGE_ACTIONS: ActionItem[] = [
   { id: "p-news", label: "Live News & Events", subtitle: "RSS feeds & NASA EONET alerts", href: "/news", group: "Pages", icon: Newspaper },
   { id: "p-seismic", label: "Seismic Activity (USGS)", subtitle: "Live earthquakes & tsunami flags", href: "/news?tab=seismic", group: "Pages", icon: Radar },
   { id: "p-weather", label: "Global Hub Weather & Radar", subtitle: "16 hubs, moving clouds & RainViewer", href: "/weather", group: "Pages", icon: CloudSun },
-  { id: "p-compare", label: "Compare Locations", subtitle: "Geodesic route, weather & flight est", href: "/compare", group: "Pages", icon: ArrowRight },
+  { id: "p-compare", label: "Compare Locations", subtitle: "Geodesic route, weather & flight est", href: "/compare", group: "Pages", icon: ArrowLeftRight },
   { id: "p-sat", label: "Satellites & Space", subtitle: "ISS track, NOAA Kp & launches", href: "/satellites", group: "Pages", icon: Orbit },
   { id: "p-analytics", label: "Analytics Center", subtitle: "Any-country CO₂/GDP charts & CSV", href: "/analytics", group: "Pages", icon: BarChart3 },
   { id: "p-ai", label: "AI Intelligence Assistant", subtitle: "Multi-domain grounded analyst chat", href: "/assistant", group: "Pages", icon: Bot },
@@ -48,15 +51,37 @@ const PAGE_ACTIONS: ActionItem[] = [
   { id: "p-auth", label: "Account & Watchlist", subtitle: "Login, sync & saved items", href: "/auth", group: "Pages", icon: User },
 ];
 
+function parseCoordinatePair(input: string): { lat: number; lng: number } | null {
+  const m = input.trim().match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = Number(m[1]);
+  const lng = Number(m[2]);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+    return null;
+  }
+  return { lat, lng };
+}
+
 export function CommandPalette() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
   const [geoLoading, setGeoLoading] = useState(false);
   const [geoResults, setGeoResults] = useState<LocationResult[]>([]);
   const [savedCodes, setSavedCodes] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const abortRef = useRef<AbortController | null>(null);
+
+  const loadSaved = () => {
+    try {
+      const raw = JSON.parse(localStorage.getItem("atlas_saved_countries") ?? "[]");
+      setSavedCodes(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
+    } catch {
+      setSavedCodes([]);
+    }
+  };
 
   // Global Ctrl+K / Cmd+K shortcut
   useEffect(() => {
@@ -66,12 +91,8 @@ export function CommandPalette() {
         setOpen((prev) => {
           const next = !prev;
           if (next) {
-            try {
-              const raw = JSON.parse(localStorage.getItem("atlas_saved_countries") ?? "[]");
-              setSavedCodes(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
-            } catch {
-              setSavedCodes([]);
-            }
+            loadSaved();
+            setActiveIndex(0);
           }
           return next;
         });
@@ -92,10 +113,12 @@ export function CommandPalette() {
     abortRef.current?.abort();
   }, [open]);
 
-  // Live debounced precision location lookup when query >= 3 chars
+  const parsedCoords = useMemo(() => parseCoordinatePair(query), [query]);
+
+  // Live debounced precision location lookup when query >= 3 chars and not raw coordinates
   useEffect(() => {
     const q = query.trim();
-    if (!open || q.length < 3) {
+    if (!open || q.length < 3 || parseCoordinatePair(q)) {
       return;
     }
     const timer = setTimeout(async () => {
@@ -122,8 +145,51 @@ export function CommandPalette() {
     return () => clearTimeout(timer);
   }, [query, open]);
 
-  const filteredItems = useMemo(() => {
+  const flatItems = useMemo<ActionItem[]>(() => {
     const q = query.trim().toLowerCase();
+
+    const coordActions: ActionItem[] = parsedCoords
+      ? [
+          {
+            id: "coord-globe",
+            label: `Inspect ${parsedCoords.lat.toFixed(4)}°, ${parsedCoords.lng.toFixed(4)}° on 3D Globe`,
+            subtitle: "Fly directly to these exact coordinates",
+            href: `/globe?lat=${parsedCoords.lat}&lng=${parsedCoords.lng}`,
+            group: "Coordinates",
+            icon: Crosshair,
+            badge: "Exact Coords",
+          },
+          {
+            id: "coord-weather",
+            label: `Live Weather & Radar at ${parsedCoords.lat.toFixed(4)}°, ${parsedCoords.lng.toFixed(4)}°`,
+            subtitle: "Open-Meteo telemetry & precipitation radar",
+            href: `/weather?lat=${parsedCoords.lat}&lng=${parsedCoords.lng}&name=${encodeURIComponent(`${parsedCoords.lat.toFixed(3)}, ${parsedCoords.lng.toFixed(3)}`)}`,
+            group: "Coordinates",
+            icon: CloudSun,
+            badge: "Radar",
+          },
+          {
+            id: "coord-compare",
+            label: `Compare from ${parsedCoords.lat.toFixed(4)}°, ${parsedCoords.lng.toFixed(4)}°`,
+            subtitle: "Measure distance, bearing & forecast vs another city",
+            href: `/compare?aLat=${parsedCoords.lat}&aLng=${parsedCoords.lng}&aName=${encodeURIComponent(`${parsedCoords.lat.toFixed(3)}, ${parsedCoords.lng.toFixed(3)}`)}`,
+            group: "Coordinates",
+            icon: ArrowLeftRight,
+            badge: "Compare",
+          },
+        ]
+      : [];
+
+    const liveLocItems: ActionItem[] = geoResults.map((loc) => ({
+      id: `loc-${loc.id}`,
+      label: loc.name,
+      subtitle: loc.formattedAddress,
+      href: `/globe?lat=${loc.lat}&lng=${loc.lng}&name=${encodeURIComponent(loc.name)}`,
+      group: "Locations",
+      icon: MapPin,
+      badge: loc.precisionLabel,
+    }));
+
     const saved: ActionItem[] = savedCodes.map((code) => ({
       id: `saved-${code}`,
       label: `${code} Watchlist Profile`,
@@ -142,22 +208,106 @@ export function CommandPalette() {
       icon: Globe2,
     }));
 
-    const all = [...saved, ...PAGE_ACTIONS, ...hubs];
-    if (!q) return [...saved.slice(0, 4), ...PAGE_ACTIONS, ...hubs.slice(0, 3)];
-    return all
-      .filter(
-        (item) =>
-          item.label.toLowerCase().includes(q) ||
-          item.subtitle.toLowerCase().includes(q)
-      )
-      .slice(0, 12);
-  }, [query, savedCodes]);
+    const navMatches = !q
+      ? [...saved.slice(0, 4), ...PAGE_ACTIONS, ...hubs.slice(0, 3)]
+      : [...saved, ...PAGE_ACTIONS, ...hubs]
+          .filter(
+            (item) =>
+              item.label.toLowerCase().includes(q) ||
+              item.subtitle.toLowerCase().includes(q)
+          )
+          .slice(0, 12);
+
+    return [...coordActions, ...liveLocItems, ...navMatches];
+  }, [query, parsedCoords, geoResults, savedCodes]);
+
+  const safeActive = flatItems.length > 0 ? Math.min(activeIndex, flatItems.length - 1) : 0;
+
+  useEffect(() => {
+    itemRefs.current[safeActive]?.scrollIntoView({ block: "nearest" });
+  }, [safeActive]);
 
   const go = (href: string) => {
     setOpen(false);
     setQuery("");
+    setActiveIndex(0);
     setGeoResults([]);
     router.push(href);
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (flatItems.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((i) => (i + 1) % flatItems.length);
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((i) => (i - 1 + flatItems.length) % flatItems.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const target = flatItems[safeActive];
+      if (target) go(target.href);
+    }
+  };
+
+  const renderGroup = (groupName: ActionItem["group"], heading: string, accentClass: string) => {
+    const rows = flatItems
+      .map((item, idx) => ({ item, idx }))
+      .filter((entry) => entry.item.group === groupName);
+    if (rows.length === 0) return null;
+
+    return (
+      <div key={groupName}>
+        <p className={cn("px-2.5 pb-1 text-[10px] font-mono uppercase tracking-[0.18em]", accentClass)}>
+          {heading}
+        </p>
+        <div className="space-y-0.5">
+          {rows.map(({ item, idx }) => {
+            const Icon = item.icon;
+            const active = idx === safeActive;
+            return (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  itemRefs.current[idx] = el;
+                }}
+                type="button"
+                onMouseEnter={() => setActiveIndex(idx)}
+                onClick={() => go(item.href)}
+                aria-selected={active}
+                role="option"
+                className={cn(
+                  "w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition",
+                  active
+                    ? "bg-cyan-400/16 border border-cyan-400/35"
+                    : "border border-transparent hover:bg-white/[0.06]"
+                )}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="h-7 w-7 shrink-0 rounded-lg border border-white/10 bg-white/[0.03] flex items-center justify-center text-cyan-300">
+                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-white truncate">{item.label}</p>
+                    <p className="text-[11px] text-slate-400 truncate">{item.subtitle}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {item.badge ? (
+                    <span className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[9px] text-cyan-200">
+                      {item.badge}
+                    </span>
+                  ) : (
+                    <span className="font-mono text-[9px] uppercase text-slate-500">{item.group}</span>
+                  )}
+                  <ArrowRight className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -165,12 +315,8 @@ export function CommandPalette() {
       <button
         type="button"
         onClick={() => {
-          try {
-            const raw = JSON.parse(localStorage.getItem("atlas_saved_countries") ?? "[]");
-            setSavedCodes(Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : []);
-          } catch {
-            setSavedCodes([]);
-          }
+          loadSaved();
+          setActiveIndex(0);
           setOpen(true);
         }}
         aria-label="Open command palette"
@@ -201,12 +347,14 @@ export function CommandPalette() {
                 ref={inputRef}
                 type="text"
                 value={query}
+                onKeyDown={handleInputKeyDown}
                 onChange={(e) => {
                   const v = e.target.value;
                   setQuery(v);
-                  if (v.trim().length < 3) setGeoResults([]);
+                  setActiveIndex(0);
+                  if (v.trim().length < 3 || parseCoordinatePair(v)) setGeoResults([]);
                 }}
-                placeholder="Jump to a page, country, village, road, or PIN code (e.g. 520001)…"
+                placeholder="Jump to a page, PIN code, village, or lat, lng (e.g. 16.51, 80.62)…"
                 className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 focus:outline-none"
               />
               {geoLoading && <Loader2 className="h-4 w-4 animate-spin text-cyan-400" aria-label="Searching locations" />}
@@ -220,83 +368,27 @@ export function CommandPalette() {
               </button>
             </div>
 
-            <div className="max-h-[420px] overflow-y-auto p-2 space-y-3">
-              {/* Live geocoded places */}
-              {geoResults.length > 0 && (
-                <div>
-                  <p className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-400">
-                    Global Locations (Live)
-                  </p>
-                  <div className="space-y-0.5">
-                    {geoResults.map((loc) => (
-                      <button
-                        key={loc.id}
-                        type="button"
-                        onClick={() =>
-                          go(`/globe?lat=${loc.lat}&lng=${loc.lng}&name=${encodeURIComponent(loc.name)}`)
-                        }
-                        className="w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left hover:bg-cyan-400/12 transition"
-                      >
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <MapPin className="h-4 w-4 shrink-0 mt-0.5 text-cyan-300" aria-hidden="true" />
-                          <div className="min-w-0">
-                            <p className="text-xs font-semibold text-white truncate">{loc.name}</p>
-                            <p className="text-[11px] text-slate-400 truncate">{loc.formattedAddress}</p>
-                          </div>
-                        </div>
-                        <span className="shrink-0 rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[9px] text-cyan-200">
-                          {loc.precisionLabel}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
+            <div
+              role="listbox"
+              aria-label="Command palette results"
+              className="max-h-[420px] overflow-y-auto p-2 space-y-3"
+            >
+              {flatItems.length === 0 ? (
+                <p className="px-3 py-6 text-center text-xs text-slate-500">No quick commands matched.</p>
+              ) : (
+                <>
+                  {renderGroup("Coordinates", "Direct Coordinates Detected", "text-emerald-400")}
+                  {renderGroup("Locations", "Global Locations (Live)", "text-cyan-400")}
+                  {renderGroup("Saved", "Saved Watchlist", "text-amber-300")}
+                  {renderGroup("Pages", "Navigation & Modules", "text-slate-500")}
+                  {renderGroup("Hubs", "Global Reference Nodes", "text-sky-400")}
+                </>
               )}
-
-              {/* Navigation & Hubs */}
-              <div>
-                <p className="px-2.5 pb-1 text-[10px] font-mono uppercase tracking-[0.18em] text-slate-500">
-                  Navigation &amp; Reference Nodes
-                </p>
-                {filteredItems.length === 0 ? (
-                  <p className="px-3 py-4 text-center text-xs text-slate-500">No quick commands matched.</p>
-                ) : (
-                  <div className="space-y-0.5">
-                    {filteredItems.map((item) => {
-                      const Icon = item.icon;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => go(item.href)}
-                          className={cn(
-                            "w-full flex items-center justify-between gap-3 rounded-xl px-3 py-2 text-left hover:bg-white/[0.06] transition"
-                          )}
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <span className="h-7 w-7 shrink-0 rounded-lg border border-white/10 bg-white/[0.03] flex items-center justify-center text-cyan-300">
-                              <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                            </span>
-                            <div className="min-w-0">
-                              <p className="text-xs font-medium text-white truncate">{item.label}</p>
-                              <p className="text-[11px] text-slate-400 truncate">{item.subtitle}</p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <span className="font-mono text-[9px] uppercase text-slate-500">{item.group}</span>
-                            <ArrowRight className="h-3 w-3 text-slate-500" aria-hidden="true" />
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
             </div>
 
-            <div className="border-t border-white/[0.08] bg-[#030712] px-4 py-2 flex items-center justify-between text-[10px] font-mono text-slate-500">
-              <span>Press Ctrl+K / ⌘K anytime</span>
-              <span>Esc to close</span>
+            <div className="border-t border-white/[0.08] bg-[#030712] px-4 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-slate-500">
+              <span>↑↓ Navigate · ↵ Open · Esc Close</span>
+              <span>Ctrl+K / ⌘K anytime</span>
             </div>
           </div>
         </div>

@@ -86,11 +86,16 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("heading", { name: "London", exact: true })).toBeVisible();
   });
 
-  test("command palette opens via keyboard shortcut and filters pages", async ({ page }) => {
+  test("command palette supports filters, coordinates jump, and arrow navigation", async ({ page }) => {
     await page.goto("/about");
     await page.keyboard.press("Control+k");
     const dialog = page.getByRole("dialog", { name: /command palette/i });
     await expect(dialog).toBeVisible();
+    await dialog.locator("input").fill("16.519, 80.623");
+    await expect(dialog.getByText("Direct Coordinates Detected")).toBeVisible();
+    await expect(dialog.getByRole("option").first()).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("ArrowDown");
+    await expect(dialog.getByRole("option").nth(1)).toHaveAttribute("aria-selected", "true");
     await dialog.locator("input").fill("Compare");
     await expect(dialog.getByText("Compare Locations")).toBeVisible();
     await page.keyboard.press("Escape");
@@ -116,9 +121,12 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("heading", { name: /Live Global Earthquakes/i })).toBeVisible();
   });
 
-  test("news page seismic tab displays USGS earthquake table", async ({ page }) => {
-    await page.goto("/news?tab=seismic");
-    await expect(page.getByRole("button", { name: /Seismic Activity/i })).toBeVisible();
+  test("news page supports tab URL sync, Saved Only, Refresh, and seismic table", async ({ page }) => {
+    await page.goto("/news");
+    await expect(page.getByRole("button", { name: /Refresh/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Saved Only/i })).toBeVisible();
+    await page.getByRole("button", { name: /Seismic Activity/i }).click();
+    await expect(page).toHaveURL(/tab=seismic/);
     await expect(page.getByText("· USGS Seismic Feed", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "M 2.5+" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Past 24h" })).toBeVisible();

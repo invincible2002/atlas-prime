@@ -6,9 +6,12 @@ import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  ArrowLeftRight,
   ArrowRight,
+  Check,
   Cloud,
   CloudSun,
+  Copy,
   ExternalLink,
   Flame,
   Globe2,
@@ -59,6 +62,7 @@ function GlobeExplorerInner() {
   const [quakePeriod, setQuakePeriod] = useState<"day" | "week">("day");
   const [autoRotate, setAutoRotate] = useState(true);
   const [reverseLoading, setReverseLoading] = useState(false);
+  const [coordsCopied, setCoordsCopied] = useState(false);
 
   // Support deep-linking from homepage search bar (/globe?lat=...&lng=...&name=...)
   useEffect(() => {
@@ -572,6 +576,29 @@ function GlobeExplorerInner() {
                 <CloudSun className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
                 Live Weather
               </Link>
+              <Link
+                href={`/compare?aLat=${focusLocation.lat.toFixed(5)}&aLng=${focusLocation.lng.toFixed(5)}&aName=${encodeURIComponent(focusLocation.name)}`}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-medium text-white hover:border-cyan-400/40"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+                Compare
+              </Link>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(`${focusLocation.lat.toFixed(6)}, ${focusLocation.lng.toFixed(6)}`);
+                    setCoordsCopied(true);
+                    setTimeout(() => setCoordsCopied(false), 1800);
+                  } catch {
+                    // clipboard unavailable
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white"
+              >
+                {coordsCopied ? <Check className="h-3 w-3 text-emerald-300" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
+                {coordsCopied ? "Copied" : "Copy Coords"}
+              </button>
               {focusLocation.externalUrl && (
                 <a
                   href={focusLocation.externalUrl}

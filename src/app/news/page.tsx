@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Suspense, useEffect, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
@@ -14,6 +14,7 @@ import {
   Globe2,
   Newspaper,
   Orbit,
+  RefreshCw,
   Search,
 } from "lucide-react";
 import { NEWS_CATEGORIES } from "@/constants/globe";
@@ -26,13 +27,20 @@ import type { ApiEnvelope, EarthquakeEvent, NaturalEvent, NewsItem } from "@/typ
 
 function NewsContent() {
   const sp = useSearchParams();
+  const router = useRouter();
   const initialTab = sp.get("tab") === "seismic" ? "seismic" : sp.get("tab") === "events" ? "events" : "news";
   const [tab, setTab] = useState<"news" | "events" | "seismic">(initialTab);
   const [category, setCategory] = useState<string>("All");
   const [search, setSearch] = useState("");
+  const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [quakeMag, setQuakeMag] = useState<"all" | "2.5" | "4.5">("2.5");
   const [quakePeriod, setQuakePeriod] = useState<"day" | "week">("day");
   const [bookmarks, setBookmarks] = useState<string[]>(() => getLocalBookmarks());
+
+  const selectTab = (next: "news" | "events" | "seismic") => {
+    setTab(next);
+    router.replace(next === "news" ? "/news" : `/news?tab=${next}`, { scroll: false });
+  };
 
   useEffect(() => {
     let active = true;
@@ -63,7 +71,13 @@ function NewsContent() {
     setBookmarks(result.urls);
   };
 
-  const { data, isLoading, isError } = useQuery<{
+  const {
+    data,
+    isLoading,
+    isError,
+    isFetching: fetchingNews,
+    refetch: refetchNews,
+  } = useQuery<{
     news: ApiEnvelope<NewsItem[]>;
     events: ApiEnvelope<NaturalEvent[]>;
   }>({
@@ -75,15 +89,24 @@ function NewsContent() {
     staleTime: 3 * 60_000,
   });
 
-  const { data: seismicEnv, isLoading: loadingQuakes } = useQuery<ApiEnvelope<EarthquakeEvent[]>>({
+  const {
+    data: seismicEnv,
+    isLoading: loadingQuakes,
+    isFetching: fetchingQuakes,
+    refetch: refetchQuakes,
+  } = useQuery<ApiEnvelope<EarthquakeEvent[]>>({
     queryKey: ["news-seismic", quakeMag, quakePeriod],
     queryFn: async () => (await fetch(`/api/seismic?mag=${quakeMag}&period=${quakePeriod}`)).json(),
     staleTime: 2 * 60_000,
   });
 
-  const newsItems = data?.news.data ?? [];
+  const rawNewsItems = data?.news.data ?? [];
+  const newsItems = bookmarkedOnly
+    ? rawNewsItems.filter((item) => bookmarks.includes(item.url))
+    : rawNewsItems;
   const events = data?.events.data ?? [];
   const quakes = seismicEnv?.data ?? [];
+  const isRefreshing = tab === "seismic" ? fetchingQuakes : fetchingNews;
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 space-y-6">
@@ -100,6 +123,14 @@ function NewsContent() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => (tab === "seismic" ? refetchQuakes() : refetchNews())}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")} aria-hidden="true" />
+            Refresh
+          </button>
           <Link href="/weather" className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-400/40">
             <CloudSun className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" /> Weather
           </Link>
@@ -114,17 +145,17 @@ function NewsContent() {
         <div className="inline-flex flex-wrap rounded-xl border border-white/10 bg-[#050c1a] p-1 gap-1">
           <button
             type="button"
-            onClick={() => setTab("news")}
+            onClick={() => selectTab("news")}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition",
               tab === "news" ? "bg-cyan-400/15 text-cyan-200 border border-cyan-400/35" : "text-slate-400 hover:text-white border border-transparent"
             )}
           >
-            <Newspaper className="h-3.5 w-3.5" aria-hidden="true" /> News Feed ({newsItems.length})
+            <Newspaper className="h-3.5 w-3.5" aria-hidden="true" /> News Feed ({rawNewsItems.length})
           </button>
           <button
             type="button"
-            onClick={() => setTab("events")}
+            onClick={() => selectTab("events")}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition",
               tab === "events" ? "bg-amber-400/15 text-amber-200 border border-amber-400/35" : "text-slate-400 hover:text-white border border-transparent"
@@ -134,7 +165,7 @@ function NewsContent() {
           </button>
           <button
             type="button"
-            onClick={() => setTab("seismic")}
+            onClick={() => selectTab("seismic")}
             className={cn(
               "inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition",
               tab === "seismic" ? "bg-orange-500/15 text-orange-200 border border-orange-400/35" : "text-slate-400 hover:text-white border border-transparent"
@@ -164,21 +195,38 @@ function NewsContent() {
 
       {tab === "news" ? (
         <>
-          <div className="glass-panel rounded-2xl p-4 flex flex-col lg:flex-row gap-3 justify-between lg:items-center">
-            <div className="relative flex-1 max-w-md">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" aria-hidden="true" />
-              <label htmlFor="news-search" className="visually-hidden">Search headlines</label>
-              <input
-                id="news-search"
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filter headlines, sources, keywords…"
-                className="w-full rounded-xl border border-white/12 bg-black/40 pl-9 pr-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-cyan-400"
-              />
+          <div className="glass-panel rounded-2xl p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row gap-3 justify-between sm:items-center">
+              <div className="relative flex-1 max-w-md">
+                <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" aria-hidden="true" />
+                <label htmlFor="news-search" className="visually-hidden">Search headlines</label>
+                <input
+                  id="news-search"
+                  type="search"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Filter headlines, sources, keywords…"
+                  className="w-full rounded-xl border border-white/12 bg-black/40 pl-9 pr-3 py-2 text-sm text-white placeholder:text-slate-500 focus:border-cyan-400"
+                />
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setBookmarkedOnly((v) => !v)}
+                aria-pressed={bookmarkedOnly}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition self-start sm:self-auto",
+                  bookmarkedOnly
+                    ? "border-amber-400/55 bg-amber-500/15 text-amber-200"
+                    : "border-white/12 bg-white/[0.03] text-slate-300 hover:text-white"
+                )}
+              >
+                <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                Saved Only ({bookmarks.length})
+              </button>
             </div>
 
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap gap-1.5 border-t border-white/[0.06] pt-3">
               {NEWS_CATEGORIES.map((cat) => (
                 <button
                   key={cat}

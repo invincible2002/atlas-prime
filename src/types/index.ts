@@ -121,6 +121,32 @@ export interface WeatherSnapshot {
   };
 }
 
+export interface GlobalHubWeather {
+  id: string;
+  name: string;
+  country: string;
+  region: string;
+  type: GlobeHub["type"];
+  lat: number;
+  lng: number;
+  timezone: string;
+  utcOffsetSeconds?: number;
+  temperatureC: number;
+  apparentTemperatureC: number;
+  humidityPct: number;
+  windSpeedKmh: number;
+  windDirectionDeg: number;
+  pressureHpa: number;
+  cloudCoverPct: number;
+  precipitationMm: number;
+  weatherCode: number;
+  condition: string;
+  isDay: boolean;
+  usAqi: number | null;
+  pm25: number | null;
+  aqiCategory: string;
+}
+
 export type NewsCategory =
   | "All"
   | "World"

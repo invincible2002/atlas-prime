@@ -1,6 +1,7 @@
+import { GLOBE_HUBS } from "@/constants/globe";
 import { fetchJsonWithTimeout, getCached, setCached } from "@/lib/api/http";
 import { aqiCategory, weatherCodeToLabel } from "@/lib/utilities/format";
-import type { ApiEnvelope, WeatherSnapshot } from "@/types";
+import type { ApiEnvelope, GlobalHubWeather, WeatherSnapshot } from "@/types";
 
 interface OpenMeteoForecastRaw {
   latitude: number;
@@ -196,3 +197,97 @@ export async function getWeatherSnapshot(
     };
   }
 }
+
+export async function getGlobalHubWeather(): Promise<ApiEnvelope<GlobalHubWeather[]>> {
+  const cacheKey = "weather:global-hubs-v1";
+  const cached = getCached<ApiEnvelope<GlobalHubWeather[]>>(cacheKey);
+  if (cached) return cached;
+
+  const lats = GLOBE_HUBS.map((h) => h.lat.toFixed(4)).join(",");
+  const lngs = GLOBE_HUBS.map((h) => h.lng.toFixed(4)).join(",");
+
+  try {
+    const forecastUrl =
+      `https://api.open-meteo.com/v1/forecast?latitude=${lats}&longitude=${lngs}` +
+      `&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,cloud_cover,surface_pressure,wind_speed_10m,wind_direction_10m` +
+      `&timezone=auto`;
+
+    const aqUrl =
+      `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lats}&longitude=${lngs}` +
+      `&current=us_aqi,pm2_5&timezone=auto`;
+
+    const [rawForecast, rawAq] = await Promise.all([
+      fetchJsonWithTimeout<OpenMeteoForecastRaw[] | OpenMeteoForecastRaw>(forecastUrl, {}, 10000),
+      fetchJsonWithTimeout<OpenMeteoAqRaw[] | OpenMeteoAqRaw>(aqUrl, {}, 8000).catch(() => null),
+    ]);
+
+    const forecasts = Array.isArray(rawForecast) ? rawForecast : [rawForecast];
+    const aqList = rawAq ? (Array.isArray(rawAq) ? rawAq : [rawAq]) : [];
+
+    const hubs: GlobalHubWeather[] = [];
+
+    GLOBE_HUBS.forEach((hub, idx) => {
+      const f = forecasts[idx];
+      const c = f?.current;
+      if (!c) return;
+      const aq = aqList[idx]?.current;
+      const usAqi = typeof aq?.us_aqi === "number" ? aq.us_aqi : null;
+
+      hubs.push({
+        id: hub.id,
+        name: hub.name,
+        country: hub.country,
+        region: hub.region,
+        type: hub.type,
+        lat: hub.lat,
+        lng: hub.lng,
+        timezone: f.timezone || hub.timezone,
+        utcOffsetSeconds: f.utc_offset_seconds,
+        temperatureC: c.temperature_2m,
+        apparentTemperatureC: c.apparent_temperature,
+        humidityPct: c.relative_humidity_2m,
+        windSpeedKmh: c.wind_speed_10m,
+        windDirectionDeg: c.wind_direction_10m,
+        pressureHpa: c.surface_pressure,
+        cloudCoverPct: c.cloud_cover,
+        precipitationMm: c.precipitation,
+        weatherCode: c.weather_code,
+        condition: weatherCodeToLabel(c.weather_code),
+        isDay: c.is_day === 1,
+        usAqi,
+        pm25: typeof aq?.pm2_5 === "number" ? aq.pm2_5 : null,
+        aqiCategory: aqiCategory(usAqi),
+      });
+    });
+
+    const envelope: ApiEnvelope<GlobalHubWeather[]> = {
+      data: hubs,
+      meta: {
+        status: hubs.length > 0 ? "LIVE" : "UNAVAILABLE",
+        source: "Open-Meteo Batch Weather & Air Quality",
+        sourceUrl: "https://open-meteo.com",
+        fetchedAt: new Date().toISOString(),
+        note:
+          hubs.length > 0
+            ? `Live telemetry across ${hubs.length} global hubs.`
+            : "No hub telemetry returned by Open-Meteo.",
+      },
+    };
+    if (hubs.length > 0) {
+      setCached(cacheKey, envelope, 5 * 60 * 1000);
+    }
+    return envelope;
+  } catch (err) {
+    return {
+      data: [],
+      meta: {
+        status: "UNAVAILABLE",
+        source: "Open-Meteo Batch Weather & Air Quality",
+        sourceUrl: "https://open-meteo.com",
+        fetchedAt: new Date().toISOString(),
+        note: err instanceof Error ? err.message : "Batch weather request failed.",
+      },
+    };
+  }
+}
+

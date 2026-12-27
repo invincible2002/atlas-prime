@@ -54,6 +54,12 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     expect(visitors.status()).toBe(200);
     const visitorsJson = await visitors.json();
     expect(typeof visitorsJson.count).toBe("number");
+
+    const hubs = await request.get("/api/weather/hubs");
+    expect(hubs.status()).toBe(200);
+    const hubsJson = await hubs.json();
+    expect(Array.isArray(hubsJson.data)).toBe(true);
+    expect(hubsJson.meta?.source).toContain("Open-Meteo");
   });
 
   test("compare page renders route map, share button, presets, and charts", async ({ page }) => {
@@ -108,5 +114,16 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page).toHaveURL(/chart=bar/);
     await page.getByRole("button", { name: "Asia", exact: true }).click();
     await expect(page.getByRole("heading", { name: /Global Rankings \(Asia/i })).toBeVisible();
+  });
+
+  test("weather hub displays global station grid, unit toggle, and radar controls", async ({ page }) => {
+    await page.goto("/weather");
+    await expect(page.getByRole("heading", { name: /Global Hub Weather & Live Radar/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "°F", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "°F", exact: true }).click();
+    await expect(page.getByRole("button", { name: "°F", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("heading", { name: /Global Weather Hubs/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Global$/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "NEXRAD", exact: true })).toBeVisible();
   });
 });

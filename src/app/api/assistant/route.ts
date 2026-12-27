@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getAllCountries, getCountryIndicators } from "@/lib/api/countries";
 import { getGlobalNews, getNaturalEvents } from "@/lib/api/news";
-import { getIssTelemetry } from "@/lib/api/space";
-import { getWeatherSnapshot } from "@/lib/api/weather";
+import { getEarthquakes } from "@/lib/api/seismic";
+import { getIssTelemetry, getSpaceWeather } from "@/lib/api/space";
+import { getGlobalHubWeather, getWeatherSnapshot } from "@/lib/api/weather";
 import { formatCompactNumber, formatCurrencyCompact } from "@/lib/utilities/format";
 import { checkRateLimit, rateLimitHeaders } from "@/lib/api/rateLimit";
 import type { AssistantCitation, CountrySummary } from "@/types";
@@ -81,6 +82,7 @@ export async function POST(req: NextRequest) {
       const latestGdpPc = wb.data.gdpPerCapita.at(-1);
       const latestLife = wb.data.lifeExpectancy.at(-1);
       const latestNet = wb.data.internetUsersPct.at(-1);
+      const latestCo2 = wb.data.co2PerCapita.at(-1);
 
       if (wb.meta.status === "HISTORICAL") {
         citations.push({
@@ -107,10 +109,11 @@ export async function POST(req: NextRequest) {
           `Languages: ${c.languages.join(", ") || "N/A"} | Currencies: ${c.currencies.map((x) => `${x.code} (${x.name})`).join(", ") || "N/A"}`,
           latestGdp ? `Latest World Bank GDP (${latestGdp.year}): ${formatCurrencyCompact(latestGdp.value)}` : "GDP: Unavailable",
           latestGdpPc ? `GDP per Capita (${latestGdpPc.year}): ${formatCurrencyCompact(latestGdpPc.value)}` : "",
+          latestCo2 ? `CO₂ per Capita (${latestCo2.year}): ${latestCo2.value?.toFixed(2)} tonnes` : "",
           latestLife ? `Life Expectancy (${latestLife.year}): ${latestLife.value?.toFixed(1)} yrs` : "",
           latestNet ? `Internet Users (${latestNet.year}): ${latestNet.value?.toFixed(1)}%` : "",
           weather.data
-            ? `Current weather near ${c.capital}: ${weather.data.current.temperatureC.toFixed(1)}°C, ${weather.data.current.condition}, humidity ${weather.data.current.humidityPct}%, wind ${weather.data.current.windSpeedKmh} km/h`
+            ? `Current weather near ${c.capital}: ${weather.data.current.temperatureC.toFixed(1)}°C, ${weather.data.current.condition}, humidity ${weather.data.current.humidityPct}%, wind ${weather.data.current.windSpeedKmh} km/h${weather.data.airQuality?.usAqi !== null && weather.data.airQuality?.usAqi !== undefined ? `, US AQI ${weather.data.airQuality.usAqi} (${weather.data.airQuality.category})` : ""}`
             : "",
         ]
           .filter(Boolean)
@@ -163,6 +166,82 @@ export async function POST(req: NextRequest) {
       });
       contextBlocks.push(
         `Live ISS Position: lat ${iss.data.latitude.toFixed(2)}°, lng ${iss.data.longitude.toFixed(2)}°, altitude ${iss.data.altitudeKm.toFixed(1)} km, velocity ${Math.round(iss.data.velocityKmh).toLocaleString("en-US")} km/h, visibility: ${iss.data.visibility}.`
+      );
+    }
+  }
+
+  if (/(earthquake|seismic|quake|tremor|tsunami|richter)/.test(lower)) {
+    const quakes = await getEarthquakes("2.5", "day");
+    if (quakes.data.length > 0) {
+      citations.push({
+        label: "USGS Seismic Feed",
+        source: "https://earthquake.usgs.gov",
+        url: "https://earthquake.usgs.gov/earthquakes/map/",
+        provenance: quakes.meta.status,
+      });
+      const tsunamiCount = quakes.data.filter((q) => q.tsunami).length;
+      const top = [...quakes.data].sort((a, b) => b.magnitude - a.magnitude).slice(0, 5);
+      contextBlocks.push(
+        [
+          `Live USGS Earthquakes (M2.5+ Past 24h): ${quakes.data.length} events recorded (${tsunamiCount} with tsunami flag).`,
+          ...top.map(
+            (q) =>
+              `- M ${q.magnitude.toFixed(1)} — ${q.place} (depth ${q.depthKm} km, ${q.lat.toFixed(2)}°, ${q.lng.toFixed(2)}°)${q.tsunami ? " [TSUNAMI FLAG]" : ""}`
+          ),
+        ].join("\n")
+      );
+    }
+  }
+
+  if (/(solar|kp|aurora|geomagnetic|space weather|flare|sunspot)/.test(lower)) {
+    const sw = await getSpaceWeather();
+    if (sw.data) {
+      citations.push({
+        label: "NOAA SWPC Space Weather",
+        source: "https://www.swpc.noaa.gov",
+        url: "https://www.swpc.noaa.gov",
+        provenance: sw.meta.status,
+      });
+      contextBlocks.push(
+        [
+          `Live NOAA SWPC Space Weather (${sw.data.updatedAt.slice(0, 16)} UTC):`,
+          `- Planetary Kp Index: ${sw.data.estimatedKp?.toFixed(2) ?? sw.data.kpIndex ?? "N/A"} (${sw.data.geomagneticLevel})`,
+          `- Solar Wind Speed: ${sw.data.solarWindKms !== null ? `${Math.round(sw.data.solarWindKms)} km/s` : "N/A"}`,
+          `- F10.7cm Solar Flux: ${sw.data.solarFluxSfu !== null ? `${Math.round(sw.data.solarFluxSfu)} sfu` : "N/A"}`,
+          `- Aurora Outlook: ${sw.data.auroraOutlook}`,
+        ].join("\n")
+      );
+    }
+  }
+
+  if (/(weather|hottest|coldest|windiest|aqi|air quality|pollution|temperature|climate|hub)/.test(lower)) {
+    const hubs = await getGlobalHubWeather();
+    if (hubs.data.length > 0) {
+      citations.push({
+        label: "Open-Meteo 16-Hub Network",
+        source: "https://open-meteo.com",
+        url: "https://open-meteo.com",
+        provenance: hubs.meta.status,
+      });
+      const warmest = [...hubs.data].sort((a, b) => b.temperatureC - a.temperatureC)[0];
+      const coolest = [...hubs.data].sort((a, b) => a.temperatureC - b.temperatureC)[0];
+      const windiest = [...hubs.data].sort((a, b) => b.windSpeedKmh - a.windSpeedKmh)[0];
+      const worstAqi = hubs.data
+        .filter((h) => h.usAqi !== null)
+        .sort((a, b) => (b.usAqi ?? 0) - (a.usAqi ?? 0))[0];
+
+      contextBlocks.push(
+        [
+          `Live Global Weather Hub Extremes (${hubs.data.length} monitoring hubs):`,
+          `- Warmest: ${warmest.name} (${warmest.country}) — ${warmest.temperatureC.toFixed(1)}°C, ${warmest.condition}`,
+          `- Coolest: ${coolest.name} (${coolest.country}) — ${coolest.temperatureC.toFixed(1)}°C, ${coolest.condition}`,
+          `- Windiest: ${windiest.name} (${windiest.country}) — ${Math.round(windiest.windSpeedKmh)} km/h`,
+          worstAqi
+            ? `- Peak US AQI: ${worstAqi.name} (${worstAqi.country}) — AQI ${worstAqi.usAqi} (${worstAqi.aqiCategory})`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n")
       );
     }
   }
@@ -280,9 +359,9 @@ export async function POST(req: NextRequest) {
         "",
         matched.length >= 2
           ? `Comparison tip: Open the Analytics Center (/analytics) to chart historical World Bank indicators side-by-side for ${matched.map((m) => m.name).join(" vs ")}.`
-          : "Tip: Mention one or more country names (e.g., \"Compare India and Japan\"), \"latest news\", \"active natural events\", or \"ISS position\" to retrieve live telemetry.",
+          : "Tip: Ask about any country (e.g., \"Compare India and Japan\"), \"earthquakes today\", \"solar wind & aurora\", \"hottest hub & AQI\", \"latest news\", or \"ISS position\".",
       ].join("\n")
-    : "No matching live dataset was returned for that query. Try asking about a specific country (e.g. India, Brazil, Germany, Japan), comparing two countries, checking active natural events, latest news, or live ISS telemetry.";
+    : "No matching live dataset was returned for that query. Try asking about a country, earthquakes, solar weather & aurora, global weather hub extremes, active natural events, latest news, or live ISS telemetry.";
 
   return NextResponse.json({
     reply: fallbackReply,

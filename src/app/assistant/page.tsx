@@ -1,31 +1,55 @@
 "use client";
 
 import { useState } from "react";
-import { Bot, Send, ShieldCheck, User, AlertCircle } from "lucide-react";
+import {
+  AlertCircle,
+  Bot,
+  Check,
+  Copy,
+  Database,
+  ExternalLink,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  User,
+} from "lucide-react";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import type { AssistantMessage } from "@/types";
 
 const QUICK_PROMPTS = [
-  "Compare India and Japan economic and demographic indicators",
+  "Compare India and Japan economic, CO₂, and weather indicators",
+  "Any major earthquakes or tsunami alerts today?",
+  "What is the current solar wind, Kp index, and aurora outlook?",
+  "Where are the hottest, coldest, and worst AQI hubs right now?",
   "Where is the International Space Station right now?",
-  "What are the latest verified global news headlines?",
-  "Summarize active natural events reported by NASA EONET",
+  "Summarize latest verified global news and NASA EONET events",
 ];
 
+const CONNECTED_FEEDS = [
+  "World Bank v2",
+  "USGS Seismic",
+  "NOAA SWPC",
+  "Open-Meteo Hubs",
+  "NASA EONET v3",
+  "WhereTheISS",
+  "Public RSS",
+];
+
+const WELCOME_MSG: AssistantMessage = {
+  id: "welcome",
+  role: "assistant",
+  mode: "DATA_MODE",
+  content:
+    "Welcome to the ATLAS PRIME Intelligence Analyst. Ask about any country (including CO₂ & live AQI), earthquakes and tsunami alerts, NOAA solar wind & aurora forecasts, 16-hub weather extremes, ISS telemetry, NASA natural events, or verified news.\n\nEvery answer cites its upstream source and clearly communicates uncertainty.",
+  citations: [],
+  createdAt: new Date(0).toISOString(),
+};
+
 export default function AssistantPage() {
-  const [messages, setMessages] = useState<AssistantMessage[]>([
-    {
-      id: "welcome",
-      role: "assistant",
-      mode: "DATA_MODE",
-      content:
-        "Welcome to the ATLAS PRIME Intelligence Analyst. Ask about any country, compare nations, inspect live weather, query active NASA natural events, check ISS telemetry, or summarize current verified news.\n\nEvery answer cites its upstream source and clearly communicates uncertainty.",
-      citations: [],
-      createdAt: new Date().toISOString(),
-    },
-  ]);
+  const [messages, setMessages] = useState<AssistantMessage[]>([WELCOME_MSG]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
@@ -80,8 +104,23 @@ export default function AssistantPage() {
     }
   };
 
+  const copyReply = async (id: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId((cur) => (cur === id ? null : cur)), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
+  };
+
+  const clearChat = () => {
+    setMessages([WELCOME_MSG]);
+    setInput("");
+  };
+
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 flex flex-col gap-6 min-h-[calc(100vh-4rem)]">
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 lg:px-8 flex flex-col gap-5 min-h-[calc(100vh-4rem)]">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-cyan-400">
@@ -95,10 +134,37 @@ export default function AssistantPage() {
             Server-side API integration keeping all keys secret, grounded in live public datasets with explicit citations.
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-1 text-[10px] font-mono uppercase tracking-[0.14em] text-emerald-300">
-          <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
-          Zero Client Key Exposure
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={clearChat}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-400/40 transition"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            Clear Chat
+          </button>
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-1 text-[10px] font-mono uppercase tracking-[0.14em] text-emerald-300">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Zero Client Key Exposure
+          </span>
+        </div>
+      </div>
+
+      {/* Connected Live Feeds */}
+      <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+        <span className="inline-flex items-center gap-1 text-slate-400 mr-1 uppercase tracking-wider">
+          <Database className="h-3 w-3 text-cyan-400" aria-hidden="true" />
+          Live Context Feeds:
         </span>
+        {CONNECTED_FEEDS.map((feed) => (
+          <span
+            key={feed}
+            className="rounded-md border border-white/10 bg-white/[0.03] px-2 py-0.5 text-cyan-200"
+          >
+            {feed}
+          </span>
+        ))}
       </div>
 
       {/* Quick Prompts */}
@@ -132,20 +198,52 @@ export default function AssistantPage() {
                   : "bg-[#060f22]/90 border border-white/[0.08] text-slate-200"
               }`}
             >
-              {m.mode && (
-                <div className="flex items-center gap-2 text-[10px] font-mono uppercase tracking-[0.16em] text-cyan-300">
-                  <span>{m.mode === "AI_SYNTHESIS" ? "LLM Synthesis + Live Data" : "Grounded Data Mode"}</span>
+              {m.role === "assistant" && (
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-[10px] font-mono uppercase tracking-[0.16em] text-cyan-300">
+                    {m.mode === "AI_SYNTHESIS" ? "LLM Synthesis + Live Data" : "Grounded Data Mode"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => copyReply(m.id, m.content)}
+                    aria-label="Copy response"
+                    className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-400 hover:text-cyan-200"
+                  >
+                    {copiedId === m.id ? (
+                      <>
+                        <Check className="h-3 w-3 text-emerald-300" aria-hidden="true" /> Copied
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3 w-3" aria-hidden="true" /> Copy
+                      </>
+                    )}
+                  </button>
                 </div>
               )}
+
               <div className="whitespace-pre-wrap">{m.content}</div>
 
               {m.citations && m.citations.length > 0 && (
                 <div className="border-t border-white/[0.08] pt-2.5 flex flex-wrap gap-1.5">
-                  {m.citations.map((c, idx) => (
-                    <span key={`${c.label}-${idx}`}>
-                      <ProvenanceBadge status={c.provenance} source={c.label} />
-                    </span>
-                  ))}
+                  {m.citations.map((c, idx) =>
+                    c.url ? (
+                      <a
+                        key={`${c.label}-${idx}`}
+                        href={c.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 hover:opacity-90"
+                      >
+                        <ProvenanceBadge status={c.provenance} source={c.label} />
+                        <ExternalLink className="h-2.5 w-2.5 text-slate-400" aria-hidden="true" />
+                      </a>
+                    ) : (
+                      <span key={`${c.label}-${idx}`}>
+                        <ProvenanceBadge status={c.provenance} source={c.label} />
+                      </span>
+                    )
+                  )}
                 </div>
               )}
 
@@ -166,7 +264,7 @@ export default function AssistantPage() {
         {loading && (
           <div className="flex items-center gap-3 text-xs font-mono text-cyan-300">
             <span className="h-2 w-2 rounded-full bg-cyan-400 animate-ping" aria-hidden="true" />
-            Querying verified datasets & synthesizing analysis…
+            Querying verified datasets &amp; synthesizing analysis…
           </div>
         )}
       </div>
@@ -187,7 +285,7 @@ export default function AssistantPage() {
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about a country, compare economies, check ISS telemetry, or summarize news…"
+          placeholder="Ask about countries, earthquakes, solar wind & aurora, weather extremes, or ISS…"
           className="flex-1 bg-transparent px-3 py-2 text-sm text-white placeholder:text-slate-500 focus:outline-none"
         />
         <button

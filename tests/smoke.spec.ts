@@ -172,4 +172,26 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByLabel("Sort satellite catalog")).toBeVisible();
     await expect(page.getByRole("heading", { name: /Upcoming Space Missions/i })).toBeVisible();
   });
+
+  test("assistant grounds seismic/solar/hub queries and about lists live sources", async ({ page, request }) => {
+    const res = await request.post("/api/assistant", {
+      data: { message: "Check earthquakes today, solar wind Kp index, and hottest hub AQI" },
+    });
+    expect(res.status()).toBe(200);
+    const json = await res.json();
+    expect(typeof json.reply).toBe("string");
+    const labels = (json.citations ?? []).map((c: { label: string }) => c.label).join(" ");
+    expect(labels).toMatch(/USGS|NOAA|Open-Meteo/);
+
+    await page.goto("/assistant");
+    await expect(page.getByRole("button", { name: /Clear Chat/i })).toBeVisible();
+    await expect(page.getByText(/Live Context Feeds:/i)).toBeVisible();
+    await expect(page.getByRole("button", { name: /earthquakes or tsunami alerts/i })).toBeVisible();
+
+    await page.goto("/about");
+    await expect(page.getByText("USGS Earthquake Hazards Program")).toBeVisible();
+    await expect(page.getByText("NOAA SWPC Space Weather")).toBeVisible();
+    await expect(page.getByText("RainViewer Public Radar")).toBeVisible();
+    await expect(page.getByText("NASA GIBS IMERG")).toBeVisible();
+  });
 });

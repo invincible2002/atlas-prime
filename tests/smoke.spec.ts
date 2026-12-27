@@ -96,4 +96,17 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("button", { name: "M 2.5+" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Past 24h" })).toBeVisible();
   });
+
+  test("analytics workbench supports chart toggle, CO2 metric, and URL state", async ({ page }) => {
+    await page.goto("/analytics");
+    await expect(page.getByRole("heading", { name: /Analytics Center/i })).toBeVisible();
+    await expect(page.locator("#analytics-country-search")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Share Link/i })).toBeVisible();
+    await page.locator("#analytics-metric").selectOption("co2PerCapita");
+    await expect(page).toHaveURL(/metric=co2PerCapita/);
+    await page.getByRole("button", { name: "Bar" }).click();
+    await expect(page).toHaveURL(/chart=bar/);
+    await page.getByRole("button", { name: "Asia", exact: true }).click();
+    await expect(page.getByRole("heading", { name: /Global Rankings \(Asia/i })).toBeVisible();
+  });
 });

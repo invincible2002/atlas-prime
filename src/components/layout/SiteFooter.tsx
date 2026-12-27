@@ -34,7 +34,8 @@ export function SiteFooter() {
               Live Systems
             </h2>
             <ul className="space-y-2 text-sm text-slate-400">
-              <li><Link href="/news" className="hover:text-white transition">Global News & Events</Link></li>
+              <li><Link href="/news" className="hover:text-white transition">Global News &amp; Events</Link></li>
+              <li><Link href="/news?tab=seismic" className="hover:text-white transition">Seismic Activity (USGS)</Link></li>
               <li><Link href="/weather" className="hover:text-white transition">Weather &amp; Live Radar</Link></li>
               <li><Link href="/compare" className="hover:text-white transition">Compare Locations</Link></li>
               <li><Link href="/satellites" className="hover:text-white transition">Satellites &amp; Space</Link></li>
@@ -47,11 +48,12 @@ export function SiteFooter() {
               Verified Sources
             </h2>
             <ul className="space-y-2 text-xs text-slate-400 font-mono">
-              <li>World Bank Open Data & Profiles</li>
-              <li>World Bank Open Data API</li>
-              <li>Open-Meteo Weather & AQ</li>
-              <li>NASA EONET v3 · CelesTrak</li>
-              <li>WhereTheISS · Launch Library 2</li>
+              <li>World Bank API v2 &amp; Profiles</li>
+              <li>Open-Meteo Weather, AQ &amp; Grid</li>
+              <li>RainViewer Radar · NASA GIBS</li>
+              <li>USGS Seismic · NASA EONET v3</li>
+              <li>NOAA SWPC · WhereTheISS</li>
+              <li>CelesTrak · Launch Library 2</li>
             </ul>
           </div>
         </div>
@@ -62,7 +64,7 @@ export function SiteFooter() {
             <VisitorCounter />
           </div>
           <div className="flex items-center gap-5">
-            <Link href="/about" className="hover:text-slate-300 transition">Methodology & Data Sources</Link>
+            <Link href="/about" className="hover:text-slate-300 transition">Methodology &amp; Data Sources</Link>
             <Link href="/auth" className="hover:text-slate-300 transition">Account</Link>
           </div>
         </div>

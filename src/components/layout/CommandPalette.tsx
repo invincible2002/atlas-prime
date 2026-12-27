@@ -36,15 +36,16 @@ const PAGE_ACTIONS: ActionItem[] = [
   { id: "p-home", label: "Overview", subtitle: "Cinematic 3D Earth homepage", href: "/", group: "Pages", icon: Globe2 },
   { id: "p-globe", label: "3D Earth Explorer", subtitle: "Globe, satellite & street maps", href: "/globe", group: "Pages", icon: Globe2 },
   { id: "p-dash", label: "Global Intelligence", subtitle: "Command center & live KPIs", href: "/dashboard", group: "Pages", icon: Radar },
-  { id: "p-countries", label: "Countries", subtitle: "250 nations & World Bank trends", href: "/countries", group: "Pages", icon: MapPin },
+  { id: "p-countries", label: "Countries", subtitle: "Profiles, density, UN & World Bank", href: "/countries", group: "Pages", icon: MapPin },
   { id: "p-news", label: "Live News & Events", subtitle: "RSS feeds & NASA EONET alerts", href: "/news", group: "Pages", icon: Newspaper },
-  { id: "p-weather", label: "Weather & Environment", subtitle: "Forecasts, radar & air quality", href: "/weather", group: "Pages", icon: CloudSun },
-  { id: "p-compare", label: "Compare Locations", subtitle: "Side-by-side weather, AQI & distance", href: "/compare", group: "Pages", icon: ArrowRight },
-  { id: "p-sat", label: "Satellites & Space", subtitle: "ISS telemetry & launches", href: "/satellites", group: "Pages", icon: Orbit },
-  { id: "p-analytics", label: "Analytics Center", subtitle: "Multi-country comparisons & CSV", href: "/analytics", group: "Pages", icon: BarChart3 },
-  { id: "p-ai", label: "AI Intelligence Assistant", subtitle: "Source-grounded analyst chat", href: "/assistant", group: "Pages", icon: Bot },
+  { id: "p-seismic", label: "Seismic Activity (USGS)", subtitle: "Live earthquakes & tsunami flags", href: "/news?tab=seismic", group: "Pages", icon: Radar },
+  { id: "p-weather", label: "Global Hub Weather & Radar", subtitle: "16 hubs, moving clouds & RainViewer", href: "/weather", group: "Pages", icon: CloudSun },
+  { id: "p-compare", label: "Compare Locations", subtitle: "Geodesic route, weather & flight est", href: "/compare", group: "Pages", icon: ArrowRight },
+  { id: "p-sat", label: "Satellites & Space", subtitle: "ISS track, NOAA Kp & launches", href: "/satellites", group: "Pages", icon: Orbit },
+  { id: "p-analytics", label: "Analytics Center", subtitle: "Any-country CO₂/GDP charts & CSV", href: "/analytics", group: "Pages", icon: BarChart3 },
+  { id: "p-ai", label: "AI Intelligence Assistant", subtitle: "Multi-domain grounded analyst chat", href: "/assistant", group: "Pages", icon: Bot },
   { id: "p-about", label: "About & Data Sources", subtitle: "Methodology & open APIs", href: "/about", group: "Pages", icon: Info },
-  { id: "p-auth", label: "Account & Watchlist", subtitle: "Login, sync & bookmarks", href: "/auth", group: "Pages", icon: User },
+  { id: "p-auth", label: "Account & Watchlist", subtitle: "Login, sync & saved items", href: "/auth", group: "Pages", icon: User },
 ];
 
 export function CommandPalette() {
@@ -142,14 +143,14 @@ export function CommandPalette() {
     }));
 
     const all = [...saved, ...PAGE_ACTIONS, ...hubs];
-    if (!q) return [...saved.slice(0, 4), ...PAGE_ACTIONS.slice(0, 8), ...hubs.slice(0, 4)];
+    if (!q) return [...saved.slice(0, 4), ...PAGE_ACTIONS, ...hubs.slice(0, 3)];
     return all
       .filter(
         (item) =>
           item.label.toLowerCase().includes(q) ||
           item.subtitle.toLowerCase().includes(q)
       )
-      .slice(0, 10);
+      .slice(0, 12);
   }, [query, savedCodes]);
 
   const go = (href: string) => {

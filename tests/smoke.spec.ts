@@ -7,7 +7,10 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByText("Discover. Analyze. Understand.", { exact: true })).toBeVisible();
     await expect(page.getByRole("link", { name: /Explore the World/i })).toBeVisible();
     await expect(page.getByRole("link", { name: /Enter Intelligence Center/i })).toBeVisible();
+    await expect(page.getByText("Quakes:")).toBeVisible();
+    await expect(page.getByText("Kp:")).toBeVisible();
     await expect(page.locator("footer")).toContainText("visitors :");
+    await expect(page.locator("footer")).toContainText("RainViewer Radar");
   });
 
   test("core routes load cleanly with HTTP 200", async ({ page }) => {
@@ -221,5 +224,15 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("heading", { name: /GDP per Capita \(USD\)/i })).toBeVisible();
     await expect(page.getByRole("heading", { name: /CO₂ Emissions per Capita/i })).toBeVisible();
     await expect(page.getByRole("link", { name: "Compare", exact: true })).toBeVisible();
+  });
+
+  test("auth watchlist shows saved weather cities and export JSON", async ({ page }) => {
+    await page.goto("/auth");
+    await expect(page.getByRole("heading", { name: /Saved Weather Cities/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Export JSON/i })).toBeVisible();
+    await page.keyboard.press("Control+k");
+    const dialog = page.getByRole("dialog", { name: /command palette/i });
+    await expect(dialog.getByText("Seismic Activity (USGS)")).toBeVisible();
+    await page.keyboard.press("Escape");
   });
 });

@@ -127,7 +127,25 @@ export function SiteHeader() {
                 onClick={() => setOpen(false)}
                 className="block rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/5 hover:text-white"
               >
-                Satellites & Space
+                Satellites &amp; Space
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/news?tab=seismic"
+                onClick={() => setOpen(false)}
+                className="block rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/5 hover:text-white"
+              >
+                Seismic Activity (USGS)
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/compare"
+                onClick={() => setOpen(false)}
+                className="block rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/5 hover:text-white"
+              >
+                Compare Locations
               </Link>
             </li>
             <li className="pt-2 flex gap-2">

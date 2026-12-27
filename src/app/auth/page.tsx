@@ -2,9 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Bookmark, Globe2, KeyRound, LogOut, ShieldCheck, User } from "lucide-react";
+import { Bookmark, CloudSun, Download, Globe2, KeyRound, LogOut, ShieldCheck, User, X } from "lucide-react";
 import { createSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase/client";
 import type { User as SupabaseUser } from "@supabase/supabase-js";
+
+interface SavedWeatherCity {
+  name: string;
+  country?: string;
+  lat: number;
+  lng: number;
+}
 
 export default function AuthPage() {
   const configured = isSupabaseConfigured();
@@ -27,6 +34,15 @@ export default function AuthPage() {
     if (typeof window === "undefined") return [];
     try {
       return JSON.parse(localStorage.getItem("atlas_bookmarks") ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  });
+  const [weatherCities, setWeatherCities] = useState<SavedWeatherCity[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const parsed = JSON.parse(localStorage.getItem("atlas_weather_favorites_v1") ?? "[]");
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
     }
@@ -245,6 +261,84 @@ export default function AuthPage() {
           ) : (
             <p className="text-xs text-slate-400">
               No countries saved yet. Open any profile in <Link href="/countries" className="text-cyan-300 hover:underline">Country Explorer</Link> to save it.
+            </p>
+          )}
+        </div>
+
+        <div className="glass-panel rounded-2xl p-6 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-semibold text-white flex items-center gap-2">
+              <CloudSun className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+              Saved Weather Cities ({weatherCities.length})
+            </h2>
+            <button
+              type="button"
+              onClick={() => {
+                const blob = new Blob(
+                  [
+                    JSON.stringify(
+                      {
+                        exportedAt: new Date().toISOString(),
+                        savedCountries,
+                        savedWeatherCities: weatherCities,
+                        bookmarkedArticles: bookmarks,
+                      },
+                      null,
+                      2
+                    ),
+                  ],
+                  { type: "application/json" }
+                );
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "atlas-prime-watchlist.json";
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-2.5 py-1 text-[11px] text-slate-200 hover:border-cyan-400/45"
+            >
+              <Download className="h-3 w-3" aria-hidden="true" />
+              Export JSON
+            </button>
+          </div>
+          {weatherCities.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {weatherCities.map((city) => (
+                <span
+                  key={`${city.name}-${city.lat}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-100"
+                >
+                  <Link
+                    href={`/weather?lat=${city.lat}&lng=${city.lng}&name=${encodeURIComponent(city.name)}&country=${encodeURIComponent(city.country ?? "")}`}
+                    className="hover:underline"
+                  >
+                    {city.name}
+                  </Link>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${city.name}`}
+                    onClick={() => {
+                      const next = weatherCities.filter(
+                        (c) => !(c.name === city.name && Math.abs(c.lat - city.lat) < 0.01)
+                      );
+                      setWeatherCities(next);
+                      try {
+                        localStorage.setItem("atlas_weather_favorites_v1", JSON.stringify(next));
+                      } catch {
+                        // ignore storage error
+                      }
+                    }}
+                    className="text-amber-200/70 hover:text-white"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400">
+              Star any station in <Link href="/weather" className="text-cyan-300 hover:underline">Weather &amp; Live Radar</Link> to pin it here.
             </p>
           )}
         </div>

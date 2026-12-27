@@ -11,7 +11,14 @@ import { LocationSearchBox } from "@/components/search/LocationSearchBox";
 import { GLOBE_ARCS, GLOBE_HUBS } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { formatCoords } from "@/lib/utilities/format";
-import type { ApiEnvelope, GlobeHub, IssTelemetry, NaturalEvent } from "@/types";
+import type {
+  ApiEnvelope,
+  EarthquakeEvent,
+  GlobeHub,
+  IssTelemetry,
+  NaturalEvent,
+  SpaceWeatherSummary,
+} from "@/types";
 
 export function HeroSection() {
   const router = useRouter();
@@ -37,8 +44,30 @@ export function HeroSection() {
     staleTime: 5 * 60_000,
   });
 
+  const { data: quakesEnvelope } = useQuery<ApiEnvelope<EarthquakeEvent[]>>({
+    queryKey: ["dashboard-seismic"],
+    queryFn: async () => {
+      const r = await fetch("/api/seismic?mag=2.5&period=day");
+      if (!r.ok) throw new Error("Seismic fetch failed");
+      return r.json();
+    },
+    staleTime: 2 * 60_000,
+  });
+
+  const { data: swEnvelope } = useQuery<ApiEnvelope<SpaceWeatherSummary | null>>({
+    queryKey: ["dashboard-space-weather"],
+    queryFn: async () => {
+      const r = await fetch("/api/space?only=weather");
+      if (!r.ok) throw new Error("Space weather fetch failed");
+      return r.json();
+    },
+    staleTime: 2 * 60_000,
+  });
+
   const iss = issEnvelope?.data ?? null;
   const events = eventsEnvelope?.data ?? [];
+  const quakes = quakesEnvelope?.data ?? [];
+  const sw = swEnvelope?.data ?? null;
 
   return (
     <section className="relative min-h-[calc(100vh-4rem)] w-full overflow-hidden bg-[#03060d]">
@@ -188,8 +217,22 @@ export function HeroSection() {
               <span className="font-mono uppercase tracking-wider text-slate-400">EONET Events: </span>
               <span className="font-mono text-amber-300">{events.length > 0 ? events.length : "—"}</span>
             </div>
-            <span className="hidden md:inline text-[10px] font-mono text-slate-500">
-              Drag globe to orbit · Scroll to zoom · Click nodes
+            <div className="h-4 w-px bg-white/10 hidden sm:block" aria-hidden="true" />
+            <Link href="/news?tab=seismic" className="hover:opacity-85 transition">
+              <span className="font-mono uppercase tracking-wider text-slate-400">Quakes: </span>
+              <span className="font-mono text-orange-300">
+                {quakes.length > 0 ? `${quakes.length} M2.5+` : "—"}
+              </span>
+            </Link>
+            <div className="h-4 w-px bg-white/10 hidden sm:block" aria-hidden="true" />
+            <Link href="/satellites" className="hover:opacity-85 transition">
+              <span className="font-mono uppercase tracking-wider text-slate-400">Kp: </span>
+              <span className="font-mono text-emerald-300">
+                {sw ? (sw.estimatedKp?.toFixed(2) ?? sw.kpIndex ?? "—") : "—"}
+              </span>
+            </Link>
+            <span className="hidden xl:inline text-[10px] font-mono text-slate-500">
+              Drag globe · Scroll to zoom · Click nodes
             </span>
           </div>
 

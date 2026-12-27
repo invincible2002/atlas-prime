@@ -94,11 +94,23 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(dialog).toBeHidden();
   });
 
-  test("dashboard shows synchronized world clocks and seismic KPI", async ({ page }) => {
+  test("dashboard shows world clocks, seismic/solar KPIs, map toggle, and 16-hub weather", async ({ page, request }) => {
+    const sw = await request.get("/api/space?only=weather");
+    expect(sw.status()).toBe(200);
+    const swJson = await sw.json();
+    expect(swJson.meta?.source).toContain("NOAA");
+
     await page.goto("/dashboard");
     await expect(page.getByRole("region", { name: /world clocks/i })).toBeVisible();
     await expect(page.getByText(/India \(IST\)/i)).toBeVisible();
     await expect(page.getByText(/Earthquakes \(M2\.5\+ 24h\)/i)).toBeVisible();
+    await expect(page.getByText("Solar Kp Index")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Live Radar", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: /All 16 Hubs/i })).toBeVisible();
+    const seismicToggle = page.getByRole("button", { name: /^Seismic \(/i });
+    await seismicToggle.click();
+    await expect(seismicToggle).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("heading", { name: /Live Global Earthquakes/i })).toBeVisible();
   });
 
   test("news page seismic tab displays USGS earthquake table", async ({ page }) => {

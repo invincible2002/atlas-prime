@@ -17,6 +17,11 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(iss);
   }
 
+  if (only === "weather") {
+    const spaceWeather = await getSpaceWeather();
+    return NextResponse.json(spaceWeather);
+  }
+
   const [iss, orbitTrack, spaceWeather, catalog, launches] = await Promise.all([
     getIssTelemetry(),
     getIssOrbitTrack(),

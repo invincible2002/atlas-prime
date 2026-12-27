@@ -130,6 +130,7 @@ function GlobeExplorerInner() {
   const handleSelectSearchLocation = (loc: LocationResult) => {
     setSelectedHub(null);
     setSelectedEvent(null);
+    setSelectedQuake(null);
     setFocusLocation(loc);
     setAutoRotate(false);
     if (viewMode === "globe") {

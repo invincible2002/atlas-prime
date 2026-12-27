@@ -84,6 +84,8 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
   test("news page seismic tab displays USGS earthquake table", async ({ page }) => {
     await page.goto("/news?tab=seismic");
     await expect(page.getByRole("button", { name: /Seismic Activity/i })).toBeVisible();
-    await expect(page.getByText(/USGS Seismic Feed/i)).toBeVisible();
+    await expect(page.getByText("· USGS Seismic Feed", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "M 2.5+" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Past 24h" })).toBeVisible();
   });
 });

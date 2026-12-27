@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUpRight, Bookmark, BookmarkCheck, CloudSun, Flame, Newspaper, Orbit, Search } from "lucide-react";
 import { NEWS_CATEGORIES } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { WorldMap } from "@/components/maps/WorldMap";
 import { formatCoords, formatRelativeTime } from "@/lib/utilities/format";
+import { fetchSyncedBookmarks, getLocalBookmarks, toggleBookmarkArticle } from "@/lib/supabase/sync";
 import { cn } from "@/lib/utilities/cn";
 import type { ApiEnvelope, NaturalEvent, NewsItem } from "@/types";
 
@@ -15,23 +16,35 @@ export default function NewsPage() {
   const [tab, setTab] = useState<"news" | "events">("news");
   const [category, setCategory] = useState<string>("All");
   const [search, setSearch] = useState("");
-  const [bookmarks, setBookmarks] = useState<string[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      return JSON.parse(localStorage.getItem("atlas_bookmarks") ?? "[]") as string[];
-    } catch {
-      return [];
-    }
-  });
+  const [bookmarks, setBookmarks] = useState<string[]>(() => getLocalBookmarks());
 
-  const toggleBookmark = (url: string) => {
-    const next = bookmarks.includes(url) ? bookmarks.filter((x) => x !== url) : [...bookmarks, url];
-    setBookmarks(next);
-    try {
-      localStorage.setItem("atlas_bookmarks", JSON.stringify(next));
-    } catch {
-      // ignore storage failure
-    }
+  useEffect(() => {
+    let active = true;
+    fetchSyncedBookmarks().then((res) => {
+      if (active && res.synced) setBookmarks(res.urls);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleBookmark = async (item: NewsItem) => {
+    const isCurrentlySaved = bookmarks.includes(item.url);
+    const optimistic = isCurrentlySaved
+      ? bookmarks.filter((x) => x !== item.url)
+      : Array.from(new Set([...bookmarks, item.url]));
+    setBookmarks(optimistic);
+    const result = await toggleBookmarkArticle(
+      {
+        url: item.url,
+        title: item.title,
+        source: item.source,
+        category: item.category,
+        publishedAt: item.publishedAt,
+      },
+      isCurrentlySaved
+    );
+    setBookmarks(result.urls);
   };
 
   const { data, isLoading, isError } = useQuery<{
@@ -179,7 +192,7 @@ export default function NewsPage() {
                       <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => toggleBookmark(item.url)}
+                          onClick={() => toggleBookmark(item)}
                           aria-label={isSaved ? `Remove bookmark for ${item.title}` : `Bookmark ${item.title}`}
                           className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-cyan-300"
                         >

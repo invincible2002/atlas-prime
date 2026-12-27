@@ -5,12 +5,25 @@ import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || "https://atlas-prime-three.vercel.app"),
   title: {
     default: "ATLAS PRIME — Global Intelligence & Analytics Network",
     template: "%s | ATLAS PRIME",
   },
   description:
     "Discover. Analyze. Understand. Explore Earth in interactive 3D with verified global datasets covering countries, economics, live weather, natural events, orbital satellites, news, and AI-assisted analysis.",
+  openGraph: {
+    title: "ATLAS PRIME — Global Intelligence & Analytics Network",
+    description:
+      "Discover. Analyze. Understand. Interactive 3D Earth, precision village/PIN/street search, and live verified global intelligence.",
+    siteName: "ATLAS PRIME",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "ATLAS PRIME — Global Intelligence & Analytics Network",
+    description: "Discover. Analyze. Understand. Interactive 3D Earth and verified global intelligence.",
+  },
   keywords: [
     "ATLAS PRIME",
     "global intelligence",

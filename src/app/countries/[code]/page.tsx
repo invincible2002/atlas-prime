@@ -1,14 +1,16 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Bookmark, BookmarkCheck, CloudSun, Globe2, MapPin } from "lucide-react";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { TelemetryChart } from "@/components/charts/TelemetryChart";
 import { WorldMap } from "@/components/maps/WorldMap";
 import { formatCompactNumber, formatCoords, formatCurrencyCompact, formatNumber } from "@/lib/utilities/format";
+import { fetchSyncedCountries, getLocalSavedCountries, toggleSavedCountry } from "@/lib/supabase/sync";
 import type { ApiEnvelope, CountryIndicators, CountrySummary, WeatherSnapshot } from "@/types";
 
 interface CountryDetailPayload {
@@ -27,26 +29,17 @@ interface CountryDetailPayload {
 export default function CountryDetailPage() {
   const params = useParams<{ code: string }>();
   const code = (params?.code ?? "").toUpperCase();
-  const [saved, setSaved] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      const list = JSON.parse(localStorage.getItem("atlas_saved_countries") ?? "[]") as string[];
-      return list.includes(code);
-    } catch {
-      return false;
-    }
-  });
+  const [saved, setSaved] = useState<boolean>(() => getLocalSavedCountries().includes(code));
 
-  const toggleSave = () => {
-    try {
-      const list = JSON.parse(localStorage.getItem("atlas_saved_countries") ?? "[]") as string[];
-      const next = saved ? list.filter((x) => x !== code) : Array.from(new Set([...list, code]));
-      localStorage.setItem("atlas_saved_countries", JSON.stringify(next));
-      setSaved(!saved);
-    } catch {
-      // ignore storage failure
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    fetchSyncedCountries().then((res) => {
+      if (active && res.synced) setSaved(res.codes.includes(code));
+    });
+    return () => {
+      active = false;
+    };
+  }, [code]);
 
   const { data, isLoading, isError } = useQuery<CountryDetailPayload>({
     queryKey: ["country-detail", code],
@@ -57,6 +50,13 @@ export default function CountryDetailPage() {
     },
     enabled: Boolean(code),
   });
+
+  const toggleSave = async () => {
+    const nextOptimistic = !saved;
+    setSaved(nextOptimistic);
+    const result = await toggleSavedCountry(code, data?.data?.country?.name ?? code, saved);
+    setSaved(result.saved);
+  };
 
   if (isLoading) {
     return (
@@ -99,7 +99,7 @@ export default function CountryDetailPage() {
       {/* Hero Header Card */}
       <div className="glass-panel rounded-2xl p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div className="flex flex-col sm:flex-row sm:items-center gap-5">
-          <img
+          <Image
             src={country.flagSvg}
             alt={`Flag of ${country.name}`}
             width={112}

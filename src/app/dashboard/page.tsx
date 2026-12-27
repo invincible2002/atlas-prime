@@ -62,7 +62,7 @@ export default function DashboardPage() {
     staleTime: 10 * 60_000,
   });
 
-  const countries = countriesEnv?.data ?? [];
+  const countries = useMemo(() => countriesEnv?.data ?? [], [countriesEnv]);
   const totalPopulation = useMemo(
     () => countries.reduce((sum, c) => sum + c.population, 0),
     [countries]
@@ -86,7 +86,7 @@ export default function DashboardPage() {
       .sort((a, b) => b.population - a.population);
   }, [countries]);
 
-  const events = newsBundle?.events.data ?? [];
+  const events = useMemo(() => newsBundle?.events.data ?? [], [newsBundle]);
   const news = newsBundle?.news.data ?? [];
   const iss = issEnv?.data ?? null;
 

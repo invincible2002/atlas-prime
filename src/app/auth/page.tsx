@@ -15,7 +15,7 @@ export default function AuthPage() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<SupabaseUser | null>(null);
-  const [savedCountries] = useState<string[]>(() => {
+  const [savedCountries, setSavedCountries] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
     try {
       return JSON.parse(localStorage.getItem("atlas_saved_countries") ?? "[]") as string[];
@@ -23,7 +23,7 @@ export default function AuthPage() {
       return [];
     }
   });
-  const [bookmarks] = useState<string[]>(() => {
+  const [bookmarks, setBookmarks] = useState<string[]>(() => {
     if (typeof window === "undefined") return [];
     try {
       return JSON.parse(localStorage.getItem("atlas_bookmarks") ?? "[]") as string[];
@@ -35,11 +35,27 @@ export default function AuthPage() {
   useEffect(() => {
     const client = createSupabaseBrowserClient();
     if (!client) return;
-    client.auth.getUser().then(({ data }) => setUser(data.user ?? null));
+    let active = true;
+    const syncLists = async () => {
+      const { fetchSyncedCountries, fetchSyncedBookmarks } = await import("@/lib/supabase/sync");
+      const [cRes, bRes] = await Promise.all([fetchSyncedCountries(), fetchSyncedBookmarks()]);
+      if (!active) return;
+      setSavedCountries(cRes.codes);
+      setBookmarks(bRes.urls);
+    };
+    client.auth.getUser().then(({ data }) => {
+      if (!active) return;
+      setUser(data.user ?? null);
+      if (data.user) syncLists();
+    });
     const { data: sub } = client.auth.onAuthStateChange((_ev, session) => {
       setUser(session?.user ?? null);
+      if (session?.user) syncLists();
     });
-    return () => sub.subscription.unsubscribe();
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {

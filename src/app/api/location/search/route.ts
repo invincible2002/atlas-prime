@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { searchGlobalLocations } from "@/lib/api/location";
+import { checkRateLimit, rateLimitHeaders } from "@/lib/api/rateLimit";
 
 const schema = z.object({
   q: z.string().min(2).max(200),
@@ -10,6 +11,14 @@ const schema = z.object({
 });
 
 export async function GET(req: NextRequest) {
+  const rl = checkRateLimit(req, "location-search", 45, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded. Please wait a few seconds before searching again." },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
+  }
+
   const { searchParams } = new URL(req.url);
   const parsed = schema.safeParse({
     q: searchParams.get("q") ?? "",
@@ -21,7 +30,7 @@ export async function GET(req: NextRequest) {
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Provide a search query `q` between 2 and 200 characters." },
-      { status: 400 }
+      { status: 400, headers: rateLimitHeaders(rl) }
     );
   }
 
@@ -31,5 +40,5 @@ export async function GET(req: NextRequest) {
     limit: parsed.data.limit,
   });
 
-  return NextResponse.json(result);
+  return NextResponse.json(result, { headers: rateLimitHeaders(rl) });
 }

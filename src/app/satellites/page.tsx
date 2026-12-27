@@ -43,7 +43,7 @@ export default function SatellitesPage() {
   });
 
   const iss = data?.iss.data ?? null;
-  const catalog = data?.catalog.data ?? [];
+  const catalog = useMemo(() => data?.catalog.data ?? [], [data]);
   const launches = data?.launches.data ?? [];
 
   const filteredCatalog = useMemo(

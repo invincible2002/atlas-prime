@@ -5,6 +5,7 @@ import { getGlobalNews, getNaturalEvents } from "@/lib/api/news";
 import { getIssTelemetry } from "@/lib/api/space";
 import { getWeatherSnapshot } from "@/lib/api/weather";
 import { formatCompactNumber, formatCurrencyCompact } from "@/lib/utilities/format";
+import { checkRateLimit, rateLimitHeaders } from "@/lib/api/rateLimit";
 import type { AssistantCitation, CountrySummary } from "@/types";
 
 const requestSchema = z.object({
@@ -31,6 +32,14 @@ function matchCountriesInPrompt(prompt: string, all: CountrySummary[]): CountryS
 }
 
 export async function POST(req: NextRequest) {
+  const rl = checkRateLimit(req, "assistant", 20, 60_000);
+  if (!rl.allowed) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded. Please wait before submitting another analysis query." },
+      { status: 429, headers: rateLimitHeaders(rl) }
+    );
+  }
+
   let body: unknown;
   try {
     body = await req.json();

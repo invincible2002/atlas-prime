@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -170,7 +171,7 @@ export default function CountriesPage() {
                   <tr key={c.cca3} className="hover:bg-cyan-400/[0.04] transition-colors">
                     <th scope="row" className="px-4 py-3 font-medium text-white">
                       <Link href={`/countries/${c.cca3}`} className="inline-flex items-center gap-3 hover:text-cyan-300">
-                        <img
+                        <Image
                           src={c.flagPng}
                           alt={`Flag of ${c.name}`}
                           width={28}

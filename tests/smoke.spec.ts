@@ -121,8 +121,13 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("heading", { name: /Live Global Earthquakes/i })).toBeVisible();
   });
 
-  test("news page supports tab URL sync, Saved Only, Refresh, and seismic table", async ({ page }) => {
+  test("news page supports tab URL sync, Saved Only, Refresh, and seismic table", async ({ page, request }) => {
+    const apiRes = await request.get("/api/news?type=news");
+    expect(apiRes.status()).toBe(200);
+    expect(apiRes.headers()["cache-control"]).toContain("no-store");
+
     await page.goto("/news");
+    await expect(page.getByText(/Auto-refresh: 2m/i)).toBeVisible();
     await expect(page.getByRole("button", { name: /Refresh/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Saved Only/i })).toBeVisible();
     await page.getByRole("button", { name: /Seismic Activity/i }).click();
@@ -251,8 +256,11 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
   test("global alert center API and header drawer work end-to-end", async ({ page, request }) => {
     const res = await request.get("/api/alerts");
     expect(res.status()).toBe(200);
+    expect(res.headers()["cache-control"]).toContain("no-store");
     const json = await res.json();
     expect(Array.isArray(json.data)).toBe(true);
+    expect(Array.isArray(json.latestNews)).toBe(true);
+    expect(json.refreshIntervalSec).toBe(120);
     expect(typeof json.meta?.source).toBe("string");
 
     await page.goto("/about");
@@ -261,7 +269,12 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await bell.click();
     const drawer = page.getByRole("dialog", { name: /Global Alert Center/i });
     await expect(drawer).toBeVisible();
+    await expect(drawer.getByText(/Auto-refresh: 2m/i)).toBeVisible();
+    await expect(drawer.getByRole("tab", { name: /Active Alerts/i })).toHaveAttribute("aria-selected", "true");
     await expect(drawer.getByRole("button", { name: /All \(/i })).toBeVisible();
+    const newsTab = drawer.getByRole("tab", { name: /Verified News/i });
+    await newsTab.click();
+    await expect(newsTab).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Escape");
     await expect(drawer).toBeHidden();
   });

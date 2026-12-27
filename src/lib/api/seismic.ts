@@ -22,20 +22,26 @@ interface UsgsGeoJson {
 export type SeismicMag = "all" | "1.0" | "2.5" | "4.5" | "significant";
 export type SeismicPeriod = "hour" | "day" | "week";
 
+let lastQuakeForcedFetchMs = 0;
+
 export async function getEarthquakes(
   mag: SeismicMag = "2.5",
-  period: SeismicPeriod = "day"
+  period: SeismicPeriod = "day",
+  forceFresh = false
 ): Promise<ApiEnvelope<EarthquakeEvent[]>> {
   const safeMag: SeismicMag = ["all", "1.0", "2.5", "4.5", "significant"].includes(mag) ? mag : "2.5";
   const safePeriod: SeismicPeriod = ["hour", "day", "week"].includes(period) ? period : "day";
   const cacheKey = `usgs:${safeMag}:${safePeriod}`;
-  const cached = getCached<ApiEnvelope<EarthquakeEvent[]>>(cacheKey);
+  const now = Date.now();
+  const canForce = forceFresh && now - lastQuakeForcedFetchMs > 15_000;
+  const cached = canForce ? null : getCached<ApiEnvelope<EarthquakeEvent[]>>(cacheKey);
   if (cached) return cached;
 
   const url = `https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/${safeMag}_${safePeriod}.geojson`;
 
   try {
-    const raw = await fetchJsonWithTimeout<UsgsGeoJson>(url, {}, 9000);
+    if (canForce) lastQuakeForcedFetchMs = now;
+    const raw = await fetchJsonWithTimeout<UsgsGeoJson>(url, { cache: "no-store" }, 9000);
     const items: EarthquakeEvent[] = (raw.features ?? [])
       .map((f): EarthquakeEvent | null => {
         const [lng, lat, depthKm] = f.geometry?.coordinates ?? [NaN, NaN, 0];
@@ -68,7 +74,7 @@ export async function getEarthquakes(
         note: `${items.length} seismic events (M${safeMag === "all" ? " all" : safeMag}+, past ${safePeriod}).`,
       },
     };
-    setCached(cacheKey, envelope, 2 * 60 * 1000);
+    setCached(cacheKey, envelope, 90 * 1000);
     return envelope;
   } catch (err) {
     return {

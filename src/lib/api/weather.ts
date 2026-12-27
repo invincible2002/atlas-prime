@@ -217,8 +217,8 @@ export async function getGlobalHubWeather(): Promise<ApiEnvelope<GlobalHubWeathe
       `&current=us_aqi,pm2_5&timezone=auto`;
 
     const [rawForecast, rawAq] = await Promise.all([
-      fetchJsonWithTimeout<OpenMeteoForecastRaw[] | OpenMeteoForecastRaw>(forecastUrl, {}, 10000),
-      fetchJsonWithTimeout<OpenMeteoAqRaw[] | OpenMeteoAqRaw>(aqUrl, {}, 8000).catch(() => null),
+      fetchJsonWithTimeout<OpenMeteoForecastRaw[] | OpenMeteoForecastRaw>(forecastUrl, { cache: "no-store" }, 10000),
+      fetchJsonWithTimeout<OpenMeteoAqRaw[] | OpenMeteoAqRaw>(aqUrl, { cache: "no-store" }, 8000).catch(() => null),
     ]);
 
     const forecasts = Array.isArray(rawForecast) ? rawForecast : [rawForecast];
@@ -274,7 +274,7 @@ export async function getGlobalHubWeather(): Promise<ApiEnvelope<GlobalHubWeathe
       },
     };
     if (hubs.length > 0) {
-      setCached(cacheKey, envelope, 5 * 60 * 1000);
+      setCached(cacheKey, envelope, 105 * 1000);
     }
     return envelope;
   } catch (err) {

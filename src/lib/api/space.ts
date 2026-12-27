@@ -305,17 +305,17 @@ export async function getSpaceWeather(): Promise<ApiEnvelope<SpaceWeatherSummary
     const [kpRaw, windRaw, fluxRaw] = await Promise.all([
       fetchJsonWithTimeout<Array<{ time_tag?: string; kp_index?: number; estimated_kp?: number }>>(
         "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json",
-        {},
+        { cache: "no-store" },
         7000
       ).catch(() => null),
       fetchJsonWithTimeout<
         Array<{ proton_speed?: number; time_tag?: string }> | { WindSpeed?: string; TimeStamp?: string }
-      >("https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json", {}, 7000).catch(
+      >("https://services.swpc.noaa.gov/products/summary/solar-wind-speed.json", { cache: "no-store" }, 7000).catch(
         () => null
       ),
       fetchJsonWithTimeout<
         Array<{ flux?: number; time_tag?: string }> | { Flux?: string; TimeStamp?: string }
-      >("https://services.swpc.noaa.gov/products/summary/10cm-flux.json", {}, 7000).catch(() => null),
+      >("https://services.swpc.noaa.gov/products/summary/10cm-flux.json", { cache: "no-store" }, 7000).catch(() => null),
     ]);
 
     const latestKp = Array.isArray(kpRaw) && kpRaw.length > 0 ? kpRaw[kpRaw.length - 1] : null;
@@ -369,7 +369,7 @@ export async function getSpaceWeather(): Promise<ApiEnvelope<SpaceWeatherSummary
       },
     };
     if (hasAny) {
-      setCached(cacheKey, envelope, 2 * 60 * 1000);
+      setCached(cacheKey, envelope, 90 * 1000);
     }
     return envelope;
   } catch (err) {

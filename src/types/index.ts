@@ -368,12 +368,18 @@ export interface SpaceWeatherSummary {
 
 export interface GlobalAlert {
   id: string;
-  domain: "seismic" | "air-quality" | "space" | "event";
+  domain: "seismic" | "air-quality" | "space" | "event" | "news";
   severity: "critical" | "warning" | "advisory";
   title: string;
   detail: string;
   metricLabel: string;
   href: string;
+  external?: boolean;
   timestamp: string;
   source: string;
+}
+
+export interface AlertsResponse extends ApiEnvelope<GlobalAlert[]> {
+  latestNews: NewsItem[];
+  refreshIntervalSec: number;
 }

@@ -35,22 +35,45 @@ function extractTag(block: string, tag: string): string {
   return m ? stripHtml(m[1]) : "";
 }
 
+function normalizeArticleUrl(raw: string): string {
+  try {
+    const parsed = new URL(raw);
+    ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "at_medium", "at_campaign", "ref", "fbclid", "gclid"].forEach(
+      (param) => parsed.searchParams.delete(param)
+    );
+    parsed.hash = "";
+    const str = parsed.toString();
+    return str.endsWith("/") ? str.slice(0, -1) : str;
+  } catch {
+    return raw.trim();
+  }
+}
+
 function parseRssXml(xml: string, spec: RssFeedSpec): NewsItem[] {
   const items: NewsItem[] = [];
   const itemMatches = xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? [];
-  for (let i = 0; i < Math.min(itemMatches.length, 10); i++) {
+  const maxFutureMs = Date.now() + 10 * 60 * 1000;
+
+  for (let i = 0; i < Math.min(itemMatches.length, 12); i++) {
     const block = itemMatches[i];
     const title = extractTag(block, "title");
     const linkMatch = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
     const url = linkMatch ? stripHtml(linkMatch[1]) : "";
     const description = extractTag(block, "description");
-    const pubDate = extractTag(block, "pubDate") || new Date().toISOString();
+    const rawDate =
+      extractTag(block, "pubDate") ||
+      extractTag(block, "dc:date") ||
+      extractTag(block, "published") ||
+      extractTag(block, "updated");
     const mediaMatch = block.match(/(?:media:thumbnail|media:content)[^>]+url=["']([^"']+)["']/i);
     const imageUrl = mediaMatch?.[1] ?? null;
 
-    if (!title || !url || !/^https?:\/\//.test(url)) continue;
+    if (!title || !url || !/^https?:\/\//.test(url) || !rawDate) continue;
 
-    const parsedDate = Date.parse(pubDate);
+    const parsedDate = Date.parse(rawDate);
+    // Reject unparseable or implausibly future timestamps so feeds never fabricate recency
+    if (Number.isNaN(parsedDate) || parsedDate > maxFutureMs) continue;
+
     items.push({
       id: `${spec.source.toLowerCase().replace(/\s+/g, "-")}-${i}-${Buffer.from(url).toString("base64").slice(0, 10)}`,
       title,
@@ -58,24 +81,31 @@ function parseRssXml(xml: string, spec: RssFeedSpec): NewsItem[] {
       url,
       source: spec.source,
       category: inferCategory(title, spec.category),
-      publishedAt: Number.isNaN(parsedDate) ? new Date().toISOString() : new Date(parsedDate).toISOString(),
+      publishedAt: new Date(parsedDate).toISOString(),
       imageUrl,
     });
   }
   return items;
 }
 
+let lastNewsForcedFetchMs = 0;
+let lastEonetForcedFetchMs = 0;
+
 export async function getGlobalNews(
   category?: string,
-  query?: string
+  query?: string,
+  forceFresh = false
 ): Promise<ApiEnvelope<NewsItem[]>> {
   const cacheKey = "news:rss:all";
-  let allEnvelope = getCached<ApiEnvelope<NewsItem[]>>(cacheKey);
+  const now = Date.now();
+  const canForce = forceFresh && now - lastNewsForcedFetchMs > 15_000;
+  let allEnvelope = canForce ? null : getCached<ApiEnvelope<NewsItem[]>>(cacheKey);
 
   if (!allEnvelope) {
+    if (canForce) lastNewsForcedFetchMs = now;
     const results = await Promise.allSettled(
       RSS_FEEDS.map(async (spec) => {
-        const res = await fetchWithTimeout(spec.url, {}, 7500);
+        const res = await fetchWithTimeout(spec.url, { cache: "no-store" }, 7500);
         if (!res.ok) throw new Error(`${spec.source} HTTP ${res.status}`);
         const xml = await res.text();
         return parseRssXml(xml, spec);
@@ -84,14 +114,18 @@ export async function getGlobalNews(
 
     const merged: NewsItem[] = [];
     const seenUrls = new Set<string>();
+    const seenTitles = new Set<string>();
     const activeSources: string[] = [];
 
     results.forEach((r, idx) => {
       if (r.status === "fulfilled" && r.value.length > 0) {
         activeSources.push(RSS_FEEDS[idx].source);
         for (const item of r.value) {
-          if (!seenUrls.has(item.url)) {
-            seenUrls.add(item.url);
+          const canonUrl = normalizeArticleUrl(item.url);
+          const canonTitle = `${item.source.toLowerCase()}::${item.title.toLowerCase().replace(/\s+/g, " ").trim()}`;
+          if (!seenUrls.has(canonUrl) && !seenTitles.has(canonTitle)) {
+            seenUrls.add(canonUrl);
+            seenTitles.add(canonTitle);
             merged.push(item);
           }
         }
@@ -104,16 +138,17 @@ export async function getGlobalNews(
       data: merged,
       meta: {
         status: merged.length > 0 ? "LIVE" : "UNAVAILABLE",
-        source: activeSources.length > 0 ? activeSources.slice(0, 4).join(", ") : "Public RSS Feeds",
+        source: activeSources.length > 0 ? activeSources.join(", ") : "Public RSS Feeds",
         fetchedAt: new Date().toISOString(),
         note:
           merged.length > 0
-            ? `${merged.length} verified articles from ${activeSources.length} live feeds.`
+            ? `${merged.length} verified articles from ${activeSources.length}/${RSS_FEEDS.length} live feeds.`
             : "Live news feeds are currently unreachable. No articles fabricated.",
       },
     };
     if (merged.length > 0) {
-      setCached(cacheKey, allEnvelope, 5 * 60 * 1000);
+      // 90s TTL ensures every 2-minute client auto-refresh pulls updated RSS headlines
+      setCached(cacheKey, allEnvelope, 90 * 1000);
     }
   }
 
@@ -154,15 +189,18 @@ interface EonetResponse {
   }>;
 }
 
-export async function getNaturalEvents(limit = 40): Promise<ApiEnvelope<NaturalEvent[]>> {
+export async function getNaturalEvents(limit = 40, forceFresh = false): Promise<ApiEnvelope<NaturalEvent[]>> {
   const cacheKey = `eonet:${limit}`;
-  const cached = getCached<ApiEnvelope<NaturalEvent[]>>(cacheKey);
+  const now = Date.now();
+  const canForce = forceFresh && now - lastEonetForcedFetchMs > 15_000;
+  const cached = canForce ? null : getCached<ApiEnvelope<NaturalEvent[]>>(cacheKey);
   if (cached) return cached;
 
   try {
+    if (canForce) lastEonetForcedFetchMs = now;
     const raw = await fetchJsonWithTimeout<EonetResponse>(
       `https://eonet.gsfc.nasa.gov/api/v3/events?status=open&limit=${limit}`,
-      {},
+      { cache: "no-store" },
       9000
     );
 
@@ -208,7 +246,7 @@ export async function getNaturalEvents(limit = 40): Promise<ApiEnvelope<NaturalE
         note: `${events.length} active Earth natural events tracked.`,
       },
     };
-    setCached(cacheKey, envelope, 10 * 60 * 1000);
+    setCached(cacheKey, envelope, 105 * 1000);
     return envelope;
   } catch (err) {
     return {

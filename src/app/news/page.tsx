@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -9,6 +9,7 @@ import {
   ArrowUpRight,
   Bookmark,
   BookmarkCheck,
+  Clock,
   CloudSun,
   Flame,
   Globe2,
@@ -20,10 +21,13 @@ import {
 import { NEWS_CATEGORIES } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { WorldMap } from "@/components/maps/WorldMap";
+import { useAutoRefreshCountdown } from "@/hooks/useAutoRefreshCountdown";
 import { formatCoords, formatRelativeTime } from "@/lib/utilities/format";
 import { fetchSyncedBookmarks, getLocalBookmarks, toggleBookmarkArticle } from "@/lib/supabase/sync";
 import { cn } from "@/lib/utilities/cn";
 import type { ApiEnvelope, EarthquakeEvent, NaturalEvent, NewsItem } from "@/types";
+
+const REFRESH_INTERVAL_MS = 2 * 60_000; // Strict 2-minute auto-refresh
 
 function NewsContent() {
   const sp = useSearchParams();
@@ -36,6 +40,8 @@ function NewsContent() {
   const [quakeMag, setQuakeMag] = useState<"all" | "2.5" | "4.5">("2.5");
   const [quakePeriod, setQuakePeriod] = useState<"day" | "week">("day");
   const [bookmarks, setBookmarks] = useState<string[]>(() => getLocalBookmarks());
+  const forceNewsFreshRef = useRef(false);
+  const forceQuakesFreshRef = useRef(false);
 
   const selectTab = (next: "news" | "events" | "seismic") => {
     setTab(next);
@@ -76,6 +82,7 @@ function NewsContent() {
     isLoading,
     isError,
     isFetching: fetchingNews,
+    dataUpdatedAt: newsUpdatedAt,
     refetch: refetchNews,
   } = useQuery<{
     news: ApiEnvelope<NewsItem[]>;
@@ -83,21 +90,35 @@ function NewsContent() {
   }>({
     queryKey: ["news-events", category, search],
     queryFn: async () => {
+      const fresh = forceNewsFreshRef.current;
+      forceNewsFreshRef.current = false;
       const qs = new URLSearchParams({ category, q: search });
-      return (await fetch(`/api/news?${qs.toString()}`)).json();
+      if (fresh) qs.set("fresh", "1");
+      return (await fetch(`/api/news?${qs.toString()}`, { cache: "no-store" })).json();
     },
-    staleTime: 3 * 60_000,
+    staleTime: 60_000,
+    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchOnWindowFocus: true,
   });
 
   const {
     data: seismicEnv,
     isLoading: loadingQuakes,
     isFetching: fetchingQuakes,
+    dataUpdatedAt: quakesUpdatedAt,
     refetch: refetchQuakes,
   } = useQuery<ApiEnvelope<EarthquakeEvent[]>>({
     queryKey: ["news-seismic", quakeMag, quakePeriod],
-    queryFn: async () => (await fetch(`/api/seismic?mag=${quakeMag}&period=${quakePeriod}`)).json(),
-    staleTime: 2 * 60_000,
+    queryFn: async () => {
+      const fresh = forceQuakesFreshRef.current;
+      forceQuakesFreshRef.current = false;
+      const qs = new URLSearchParams({ mag: quakeMag, period: quakePeriod });
+      if (fresh) qs.set("fresh", "1");
+      return (await fetch(`/api/seismic?${qs.toString()}`, { cache: "no-store" })).json();
+    },
+    staleTime: 60_000,
+    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchOnWindowFocus: true,
   });
 
   const rawNewsItems = data?.news.data ?? [];
@@ -107,6 +128,22 @@ function NewsContent() {
   const events = data?.events.data ?? [];
   const quakes = seismicEnv?.data ?? [];
   const isRefreshing = tab === "seismic" ? fetchingQuakes : fetchingNews;
+  const activeUpdatedAt = tab === "seismic" ? quakesUpdatedAt : newsUpdatedAt;
+  const { countdownLabel, lastUpdatedLabel } = useAutoRefreshCountdown(
+    activeUpdatedAt,
+    REFRESH_INTERVAL_MS,
+    isRefreshing
+  );
+
+  const handleManualRefresh = () => {
+    if (tab === "seismic") {
+      forceQuakesFreshRef.current = true;
+      void refetchQuakes();
+    } else {
+      forceNewsFreshRef.current = true;
+      void refetchNews();
+    }
+  };
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 space-y-6">
@@ -125,7 +162,7 @@ function NewsContent() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => (tab === "seismic" ? refetchQuakes() : refetchNews())}
+            onClick={handleManualRefresh}
             className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
           >
             <RefreshCw className={cn("h-3.5 w-3.5", isRefreshing && "animate-spin")} aria-hidden="true" />
@@ -175,22 +212,34 @@ function NewsContent() {
           </button>
         </div>
 
-        <ProvenanceBadge
-          status={
-            tab === "news"
-              ? (data?.news.meta.status ?? "SAMPLE")
-              : tab === "events"
-                ? (data?.events.meta.status ?? "SAMPLE")
-                : (seismicEnv?.meta.status ?? "SAMPLE")
-          }
-          source={
-            tab === "news"
-              ? data?.news.meta.source
-              : tab === "events"
-                ? "NASA EONET v3"
-                : "USGS Seismic Feed"
-          }
-        />
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] text-cyan-200"
+            aria-live="polite"
+          >
+            <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span>
+              Auto-refresh: 2m · Next sync {countdownLabel}
+              {lastUpdatedLabel ? ` · Updated ${lastUpdatedLabel}` : ""}
+            </span>
+          </span>
+          <ProvenanceBadge
+            status={
+              tab === "news"
+                ? (data?.news.meta.status ?? "SAMPLE")
+                : tab === "events"
+                  ? (data?.events.meta.status ?? "SAMPLE")
+                  : (seismicEnv?.meta.status ?? "SAMPLE")
+            }
+            source={
+              tab === "news"
+                ? data?.news.meta.source
+                : tab === "events"
+                  ? "NASA EONET v3"
+                  : "USGS Seismic Feed"
+            }
+          />
+        </div>
       </div>
 
       {tab === "news" ? (
@@ -268,7 +317,9 @@ function NewsContent() {
                         <span className="rounded border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-cyan-300">
                           {item.category}
                         </span>
-                        <span className="text-slate-400">{formatRelativeTime(item.publishedAt)}</span>
+                        <span className="text-slate-400" title={new Date(item.publishedAt).toUTCString()}>
+                          {formatRelativeTime(item.publishedAt)}
+                        </span>
                       </div>
                       <h2 className="mt-3 text-base font-semibold leading-snug text-white">
                         {item.title}
@@ -294,7 +345,7 @@ function NewsContent() {
                         <a
                           href={item.url}
                           target="_blank"
-                          rel="noreferrer"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-xs font-medium text-cyan-300 hover:text-cyan-200"
                         >
                           Read <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />

@@ -18,7 +18,7 @@ const BASEMAPS: Array<{
   { id: "hybrid", label: "Satellite + Labels", attribution: "Imagery © Esri, Earthstar Geographics · Labels © Esri" },
   { id: "satellite", label: "Satellite", attribution: "Imagery © Esri, Maxar, Earthstar Geographics" },
   { id: "streets", label: "Streets & Buildings", attribution: "© OpenStreetMap contributors" },
-  { id: "dark", label: "Dark Ops", attribution: "© OpenStreetMap © CARTO" },
+  { id: "dark", label: "Dark Ops", attribution: "Dark Canvas © Esri, HERE, Garmin, © OpenStreetMap" },
   { id: "terrain", label: "Terrain", attribution: "© OpenStreetMap · © OpenTopoMap" },
 ];
 
@@ -90,11 +90,21 @@ function buildStyle(layer: BasemapLayerId): maplibregl.StyleSpecification {
       tileSize: 256,
       maxzoom: 19,
     },
-    carto_dark: {
+    esri_dark: {
       type: "raster",
-      tiles: ["https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"],
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+      ],
       tileSize: 256,
-      maxzoom: 19,
+      maxzoom: 16,
+    },
+    esri_dark_labels: {
+      type: "raster",
+      tiles: [
+        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+      ],
+      tileSize: 256,
+      maxzoom: 16,
     },
     opentopo: {
       type: "raster",
@@ -120,7 +130,10 @@ function buildStyle(layer: BasemapLayerId): maplibregl.StyleSpecification {
   } else if (layer === "terrain") {
     layers.push({ id: "base-topo", type: "raster", source: "opentopo" });
   } else {
-    layers.push({ id: "base-dark", type: "raster", source: "carto_dark" });
+    layers.push(
+      { id: "base-dark", type: "raster", source: "esri_dark" },
+      { id: "overlay-dark-labels", type: "raster", source: "esri_dark_labels", paint: { "raster-opacity": 0.92 } }
+    );
   }
 
   return {

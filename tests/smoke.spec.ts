@@ -117,6 +117,10 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
   });
 
   test("weather hub displays global station grid, unit toggle, and radar controls", async ({ page }) => {
+    const cartoRequests: string[] = [];
+    page.on("request", (req) => {
+      if (req.url().includes("cartocdn.com")) cartoRequests.push(req.url());
+    });
     await page.goto("/weather");
     await expect(page.getByRole("heading", { name: /Global Hub Weather & Live Radar/i })).toBeVisible();
     await expect(page.getByRole("button", { name: "°F", exact: true })).toBeVisible();
@@ -125,5 +129,6 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("heading", { name: /Global Weather Hubs/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Global$/i })).toBeVisible();
     await expect(page.getByRole("button", { name: "NEXRAD", exact: true })).toBeVisible();
+    expect(cartoRequests).toEqual([]);
   });
 });

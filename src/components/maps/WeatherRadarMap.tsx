@@ -125,9 +125,19 @@ function WeatherRadarInner({
         sources: {
           "base-dark": {
             type: "raster",
-            tiles: ["https://a.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"],
+            tiles: [
+              "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+            ],
             tileSize: 256,
-            maxzoom: 19,
+            maxzoom: 16,
+          },
+          "dark-labels": {
+            type: "raster",
+            tiles: [
+              "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+            ],
+            tileSize: 256,
+            maxzoom: 16,
           },
           "base-sat": {
             type: "raster",
@@ -156,10 +166,17 @@ function WeatherRadarInner({
             layout: { visibility: "none" },
           },
           {
+            id: "dark-labels-layer",
+            type: "raster",
+            source: "dark-labels",
+            paint: { "raster-opacity": 0.92 },
+          },
+          {
             id: "sat-labels-layer",
             type: "raster",
             source: "sat-labels",
             layout: { visibility: "none" },
+            paint: { "raster-opacity": 0.92 },
           },
         ],
       },
@@ -184,18 +201,22 @@ function WeatherRadarInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch basemap visibility smoothly
+  // Switch basemap visibility reliably even while raster tiles are still loading
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const syncBase = () => {
-      if (!map.getLayer("base-dark-layer")) return;
+      if (!map.getLayer("base-dark-layer") || !map.getLayer("base-sat-layer")) return;
       map.setLayoutProperty("base-dark-layer", "visibility", baseStyle === "dark" ? "visible" : "none");
+      map.setLayoutProperty("dark-labels-layer", "visibility", baseStyle === "dark" ? "visible" : "none");
       map.setLayoutProperty("base-sat-layer", "visibility", baseStyle === "satellite" ? "visible" : "none");
       map.setLayoutProperty("sat-labels-layer", "visibility", baseStyle === "satellite" ? "visible" : "none");
     };
-    if (map.isStyleLoaded()) syncBase();
-    else map.once("load", syncBase);
+    syncBase();
+    map.once("load", syncBase);
+    return () => {
+      map.off("load", syncBase);
+    };
   }, [baseStyle]);
 
   // Move camera between Local Station and Global Overview
@@ -209,11 +230,17 @@ function WeatherRadarInner({
     }
   }, [viewMode, lat, lng]);
 
-  // Focused location pin
+  // Focused location pin (hidden when a global hub pill already occupies these coordinates)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     markerRef.current?.remove();
+    markerRef.current = null;
+
+    const coveredByHub = hubs.some(
+      (h) => Math.abs(h.lat - lat) < 0.1 && Math.abs(h.lng - lng) < 0.1
+    );
+    if (coveredByHub) return;
 
     const el = document.createElement("div");
     el.style.width = "14px";
@@ -226,7 +253,7 @@ function WeatherRadarInner({
       .setLngLat([lng, lat])
       .setPopup(new maplibregl.Popup({ offset: 14, closeButton: false }).setText(label))
       .addTo(map);
-  }, [lat, lng, label]);
+  }, [lat, lng, label, hubs]);
 
   // Interactive Global Hub temperature pill markers
   useEffect(() => {
@@ -246,16 +273,16 @@ function WeatherRadarInner({
       btn.setAttribute("aria-label", `${hub.name}: ${formatTempShort(hub.temperatureC, unit)}, ${hub.condition}`);
       btn.style.display = "inline-flex";
       btn.style.alignItems = "center";
-      btn.style.gap = "4px";
-      btn.style.padding = "2px 6px";
+      btn.style.gap = "5px";
+      btn.style.padding = "3px 8px";
       btn.style.borderRadius = "9999px";
       btn.style.fontSize = "10px";
       btn.style.fontFamily = "ui-monospace, SFMono-Regular, Menlo, monospace";
       btn.style.fontWeight = "700";
       btn.style.color = "#f8fafc";
-      btn.style.backgroundColor = isSelected ? "rgba(6, 182, 212, 0.35)" : "rgba(4, 10, 24, 0.86)";
+      btn.style.backgroundColor = isSelected ? "rgba(8, 47, 73, 0.92)" : "rgba(4, 10, 24, 0.88)";
       btn.style.border = `1.5px solid ${isSelected ? "#22d3ee" : borderCol}`;
-      btn.style.boxShadow = isSelected ? "0 0 12px rgba(34,211,238,0.65)" : "0 2px 6px rgba(0,0,0,0.45)";
+      btn.style.boxShadow = isSelected ? "0 0 14px rgba(34,211,238,0.65)" : "0 2px 6px rgba(0,0,0,0.45)";
       btn.style.cursor = "pointer";
       btn.style.whiteSpace = "nowrap";
 
@@ -274,7 +301,10 @@ function WeatherRadarInner({
       btn.appendChild(dot);
 
       const text = document.createElement("span");
-      text.textContent = viewMode === "global" ? formatTempShort(hub.temperatureC, unit) : `${hub.name.split(" ")[0]} ${formatTempShort(hub.temperatureC, unit)}`;
+      text.textContent =
+        viewMode === "global"
+          ? formatTempShort(hub.temperatureC, unit)
+          : `${hub.name} ${formatTempShort(hub.temperatureC, unit)}`;
       btn.appendChild(text);
 
       btn.addEventListener("click", () => {
@@ -297,12 +327,13 @@ function WeatherRadarInner({
     });
   }, [hubs, unit, viewMode, lat, lng, onSelectHub]);
 
-  // Apply precipitation radar tiles
+  // Apply precipitation radar tiles underneath label layers
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     const applyLayer = () => {
+      if (!map.getLayer("base-dark-layer")) return;
       if (map.getLayer("radar-overlay")) map.removeLayer("radar-overlay");
       if (map.getSource("radar-src")) map.removeSource("radar-src");
       if (!showRadar || !currentFrame) return;
@@ -314,16 +345,23 @@ function WeatherRadarInner({
         tileSize: 256,
         maxzoom: 12,
       });
-      map.addLayer({
-        id: "radar-overlay",
-        type: "raster",
-        source: "radar-src",
-        paint: { "raster-opacity": opacity },
-      });
+      const beforeId = map.getLayer("dark-labels-layer") ? "dark-labels-layer" : undefined;
+      map.addLayer(
+        {
+          id: "radar-overlay",
+          type: "raster",
+          source: "radar-src",
+          paint: { "raster-opacity": opacity },
+        },
+        beforeId
+      );
     };
 
-    if (map.isStyleLoaded()) applyLayer();
-    else map.once("load", applyLayer);
+    applyLayer();
+    map.once("load", applyLayer);
+    return () => {
+      map.off("load", applyLayer);
+    };
     // opacity handled in dedicated effect below so slider never reloads tiles
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host, currentFrame, showRadar, scheme]);
@@ -557,7 +595,7 @@ function WeatherRadarInner({
       </div>
 
       <p className="text-[10px] font-mono text-slate-500">
-        {frames.length} live precipitation radar frames © RainViewer · Base maps © CARTO © OpenStreetMap © Esri World Imagery
+        {frames.length} live precipitation radar frames © RainViewer · Base maps © Esri, HERE, Garmin, Earthstar Geographics
       </p>
     </div>
   );

@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { Menu, X, Bot, User } from "lucide-react";
 import { AtlasLogo } from "@/components/ui/AtlasLogo";
+import { CommandPalette } from "@/components/layout/CommandPalette";
 import { cn } from "@/lib/utilities/cn";
 
 const NAV_ITEMS = [
@@ -58,6 +59,7 @@ export function SiteHeader() {
         </nav>
 
         <div className="hidden md:flex items-center gap-2.5">
+          <CommandPalette />
           <Link
             href="/assistant"
             className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/20"

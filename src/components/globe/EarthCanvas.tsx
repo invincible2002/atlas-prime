@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { OrbitControls, Stars } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
+import { getSubsolarPoint } from "@/lib/utilities/solar";
 import type { GlobeArc, GlobeHub, IssTelemetry, LocationResult, NaturalEvent } from "@/types";
 
 const EARTH_RADIUS = 2.05;
@@ -451,6 +452,52 @@ function EarthScene(props: EarthMeshProps) {
     return m;
   }, [props.hubs]);
 
+  // Real-time solar terminator vector synced to live UTC / WhereTheISS ephemeris
+  const sunPosition = useMemo<[number, number, number]>(() => {
+    const sub =
+      props.iss && Number.isFinite(props.iss.solarLat) && Number.isFinite(props.iss.solarLon)
+        ? { lat: props.iss.solarLat, lng: props.iss.solarLon }
+        : getSubsolarPoint();
+    const v = latLngToVector3(sub.lat, sub.lng, 12);
+    return [v.x, v.y, v.z];
+  }, [props.iss]);
+
+  // 3D ISS inclined orbital ground-track ring passing near current ISS position
+  const issOrbitLine = useMemo(() => {
+    const r = EARTH_RADIUS + 0.24;
+    const inc = (51.64 * Math.PI) / 180;
+    const refLng = props.iss?.longitude ?? 80;
+    const refLat = props.iss?.latitude ?? 16;
+    // Approximate ascending node longitude from current point along 51.64° inclined orbit
+    const sinArg = Math.max(-0.999, Math.min(0.999, Math.sin((refLat * Math.PI) / 180) / Math.sin(inc)));
+    const arg = Math.asin(sinArg);
+    const nodeLngRad = (refLng * Math.PI) / 180 - Math.atan2(Math.sin(arg) * Math.cos(inc), Math.cos(arg));
+
+    const pts: THREE.Vector3[] = [];
+    const segments = 128;
+    for (let i = 0; i <= segments; i++) {
+      const u = (i / segments) * Math.PI * 2;
+      const latRad = Math.asin(Math.sin(inc) * Math.sin(u));
+      const lonRad = nodeLngRad + Math.atan2(Math.cos(inc) * Math.sin(u), Math.cos(u));
+      pts.push(latLngToVector3((latRad * 180) / Math.PI, (lonRad * 180) / Math.PI, r));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({
+      color: "#38bdf8",
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    return new THREE.Line(geo, mat);
+  }, [props.iss]);
+
+  useEffect(() => {
+    return () => {
+      issOrbitLine.geometry.dispose();
+      (issOrbitLine.material as THREE.Material).dispose();
+    };
+  }, [issOrbitLine]);
+
   useFrame((_, delta) => {
     if (cloudRef.current) {
       cloudRef.current.rotation.y += delta * 0.018;
@@ -460,10 +507,10 @@ function EarthScene(props: EarthMeshProps) {
   return (
     <>
       <color attach="background" args={["#03060d"]} />
-      <ambientLight intensity={0.42} color="#b7d4ff" />
-      <directionalLight position={[6, 2.5, 5]} intensity={2.2} color="#e8f3ff" />
-      <directionalLight position={[-6, -2, -4]} intensity={0.55} color="#1e40af" />
-      <pointLight position={[0, 5, -5]} intensity={0.9} color="#22d3ee" />
+      <ambientLight intensity={0.28} color="#9fc2f8" />
+      <directionalLight position={sunPosition} intensity={2.45} color="#fff7e8" />
+      <directionalLight position={[-sunPosition[0], -sunPosition[1], -sunPosition[2]]} intensity={0.26} color="#172554" />
+      <pointLight position={[0, 5, -5]} intensity={0.55} color="#22d3ee" />
 
       <Stars radius={85} depth={50} count={3600} factor={3.2} saturation={0.2} fade speed={0.4} />
 
@@ -573,11 +620,8 @@ function EarthScene(props: EarthMeshProps) {
         {/* Precision Searched Location Beacon */}
         {props.focusLocation && <FocusLocationBeacon location={props.focusLocation} />}
 
-        {/* Faint orbital ring */}
-        <mesh rotation={[Math.PI * 0.42, 0.25, 0]}>
-          <ringGeometry args={[EARTH_RADIUS + 0.24, EARTH_RADIUS + 0.246, 128]} />
-          <meshBasicMaterial color="#22d3ee" transparent opacity={0.14} side={THREE.DoubleSide} depthWrite={false} />
-        </mesh>
+        {/* Live 51.64° inclined ISS orbital track */}
+        <primitive object={issOrbitLine} />
       </group>
 
       <OrbitControls

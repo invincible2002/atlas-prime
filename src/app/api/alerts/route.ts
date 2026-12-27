@@ -188,7 +188,7 @@ export async function GET(req: NextRequest) {
     if (rankDiff !== 0) return rankDiff;
     return Date.parse(b.timestamp) - Date.parse(a.timestamp);
   });
-  alerts.push(...urgentNewsCandidates.slice(0, 4));
+  alerts.push(...urgentNewsCandidates.slice(0, 5));
 
   // Separate curated list of latest verified RSS headlines (last 24h, exact source links)
   const latestNews = newsEnv.data
@@ -196,7 +196,7 @@ export async function GET(req: NextRequest) {
       const pubMs = Date.parse(item.publishedAt);
       return !Number.isNaN(pubMs) && pubMs >= twentyFourHoursAgoMs && item.url.startsWith("https://");
     })
-    .slice(0, 6);
+    .slice(0, 8);
 
   alerts.sort((a, b) => {
     const rankDiff = SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity];

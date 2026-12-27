@@ -109,6 +109,11 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     expect(swJson.meta?.source).toContain("NOAA");
 
     await page.goto("/dashboard");
+    await expect(page.getByText(/Auto-refresh: 2m/i)).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Live Alerts & Breaking Signals/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Briefing \.MD/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Briefing JSON/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Print \/ PDF/i })).toBeVisible();
     await expect(page.getByRole("region", { name: /world clocks/i })).toBeVisible();
     await expect(page.getByText(/India \(IST\)/i)).toBeVisible();
     await expect(page.getByText(/Earthquakes \(M2\.5\+ 24h\)/i)).toBeVisible();
@@ -126,9 +131,16 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     expect(apiRes.status()).toBe(200);
     expect(apiRes.headers()["cache-control"]).toContain("no-store");
 
+    const indiaRes = await request.get("/api/news?type=news&region=India");
+    expect(indiaRes.status()).toBe(200);
+    const indiaJson = await indiaRes.json();
+    expect(Array.isArray(indiaJson.data)).toBe(true);
+
     await page.goto("/news");
     await expect(page.getByText(/Auto-refresh: 2m/i)).toBeVisible();
     await expect(page.getByRole("button", { name: /Refresh/i })).toBeVisible();
+    await expect(page.getByRole("group", { name: /Filter news by region/i })).toBeVisible();
+    await expect(page.getByLabel("Filter by publisher source")).toBeVisible();
     await expect(page.getByRole("button", { name: /Saved Only/i })).toBeVisible();
     await page.getByRole("button", { name: /Seismic Activity/i }).click();
     await expect(page).toHaveURL(/tab=seismic/);
@@ -272,6 +284,8 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(drawer.getByText(/Auto-refresh: 2m/i)).toBeVisible();
     await expect(drawer.getByRole("tab", { name: /Active Alerts/i })).toHaveAttribute("aria-selected", "true");
     await expect(drawer.getByRole("button", { name: /All \(/i })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "MD", exact: true })).toBeVisible();
+    await expect(drawer.getByRole("button", { name: "JSON", exact: true })).toBeVisible();
     const newsTab = drawer.getByRole("tab", { name: /Verified News/i });
     await newsTab.click();
     await expect(newsTab).toHaveAttribute("aria-selected", "true");

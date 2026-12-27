@@ -5,16 +5,23 @@ interface RssFeedSpec {
   url: string;
   source: string;
   category: Exclude<NewsCategory, "All">;
+  region: "Global" | "India";
 }
 
 const RSS_FEEDS: RssFeedSpec[] = [
-  { url: "https://feeds.bbci.co.uk/news/world/rss.xml", source: "BBC World", category: "World" },
-  { url: "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", source: "BBC Science & Env", category: "Environment" },
-  { url: "https://feeds.bbci.co.uk/news/technology/rss.xml", source: "BBC Technology", category: "Technology" },
-  { url: "https://feeds.bbci.co.uk/news/business/rss.xml", source: "BBC Business", category: "Economy" },
-  { url: "https://www.nasa.gov/rss/dyn/breaking_news.rss", source: "NASA", category: "Space" },
-  { url: "https://feeds.npr.org/1004/rss.xml", source: "NPR World", category: "Politics" },
-  { url: "https://feeds.arstechnica.com/arstechnica/science", source: "Ars Technica", category: "Science" },
+  { url: "https://feeds.bbci.co.uk/news/world/rss.xml", source: "BBC World", category: "World", region: "Global" },
+  { url: "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", source: "BBC Science & Env", category: "Environment", region: "Global" },
+  { url: "https://feeds.bbci.co.uk/news/technology/rss.xml", source: "BBC Technology", category: "Technology", region: "Global" },
+  { url: "https://feeds.bbci.co.uk/news/business/rss.xml", source: "BBC Business", category: "Economy", region: "Global" },
+  { url: "https://www.nasa.gov/rss/dyn/breaking_news.rss", source: "NASA", category: "Space", region: "Global" },
+  { url: "https://feeds.npr.org/1004/rss.xml", source: "NPR World", category: "Politics", region: "Global" },
+  { url: "https://feeds.arstechnica.com/arstechnica/science", source: "Ars Technica", category: "Science", region: "Global" },
+  { url: "https://rss.dw.com/xml/rss-en-world", source: "DW World", category: "World", region: "Global" },
+  { url: "https://www.aljazeera.com/xml/rss/all.xml", source: "Al Jazeera", category: "World", region: "Global" },
+  { url: "https://www.thehindu.com/news/national/feeder/default.rss", source: "The Hindu National", category: "World", region: "India" },
+  { url: "https://www.thehindu.com/news/national/andhra-pradesh/feeder/default.rss", source: "The Hindu AP", category: "World", region: "India" },
+  { url: "https://www.thehindu.com/sci-tech/feeder/default.rss", source: "The Hindu Sci-Tech", category: "Science", region: "India" },
+  { url: "https://feeds.feedburner.com/ndtvnews-top-stories", source: "NDTV Top Stories", category: "World", region: "India" },
 ];
 
 function inferCategory(title: string, fallback: Exclude<NewsCategory, "All">): Exclude<NewsCategory, "All"> {
@@ -54,7 +61,7 @@ function parseRssXml(xml: string, spec: RssFeedSpec): NewsItem[] {
   const itemMatches = xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? [];
   const maxFutureMs = Date.now() + 10 * 60 * 1000;
 
-  for (let i = 0; i < Math.min(itemMatches.length, 12); i++) {
+  for (let i = 0; i < Math.min(itemMatches.length, 10); i++) {
     const block = itemMatches[i];
     const title = extractTag(block, "title");
     const linkMatch = block.match(/<link[^>]*>([\s\S]*?)<\/link>/i);
@@ -81,6 +88,7 @@ function parseRssXml(xml: string, spec: RssFeedSpec): NewsItem[] {
       url,
       source: spec.source,
       category: inferCategory(title, spec.category),
+      region: spec.region,
       publishedAt: new Date(parsedDate).toISOString(),
       imageUrl,
     });
@@ -94,9 +102,11 @@ let lastEonetForcedFetchMs = 0;
 export async function getGlobalNews(
   category?: string,
   query?: string,
-  forceFresh = false
+  forceFresh = false,
+  region?: string,
+  sourceFilter?: string
 ): Promise<ApiEnvelope<NewsItem[]>> {
-  const cacheKey = "news:rss:all";
+  const cacheKey = "news:rss:all-v2";
   const now = Date.now();
   const canForce = forceFresh && now - lastNewsForcedFetchMs > 15_000;
   let allEnvelope = canForce ? null : getCached<ApiEnvelope<NewsItem[]>>(cacheKey);
@@ -155,6 +165,12 @@ export async function getGlobalNews(
   let filtered = allEnvelope.data;
   if (category && category !== "All") {
     filtered = filtered.filter((n) => n.category.toLowerCase() === category.toLowerCase());
+  }
+  if (region && region !== "All") {
+    filtered = filtered.filter((n) => (n.region ?? "Global").toLowerCase() === region.toLowerCase());
+  }
+  if (sourceFilter && sourceFilter !== "All") {
+    filtered = filtered.filter((n) => n.source.toLowerCase() === sourceFilter.toLowerCase());
   }
   if (query && query.trim().length > 0) {
     const q = query.trim().toLowerCase();

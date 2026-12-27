@@ -198,6 +198,8 @@ export async function getWeatherSnapshot(
   }
 }
 
+let lastGoodHubsEnvelope: ApiEnvelope<GlobalHubWeather[]> | null = null;
+
 export async function getGlobalHubWeather(): Promise<ApiEnvelope<GlobalHubWeather[]>> {
   const cacheKey = "weather:global-hubs-v1";
   const cached = getCached<ApiEnvelope<GlobalHubWeather[]>>(cacheKey);
@@ -274,10 +276,23 @@ export async function getGlobalHubWeather(): Promise<ApiEnvelope<GlobalHubWeathe
       },
     };
     if (hubs.length > 0) {
-      setCached(cacheKey, envelope, 105 * 1000);
+      lastGoodHubsEnvelope = envelope;
+      // 5-min TTL respects Open-Meteo free-tier quota (weather models update every 15-60 min)
+      setCached(cacheKey, envelope, 5 * 60 * 1000);
     }
     return envelope;
   } catch (err) {
+    const errMsg = err instanceof Error ? err.message : "Batch weather request failed.";
+    if (lastGoodHubsEnvelope) {
+      return {
+        ...lastGoodHubsEnvelope,
+        meta: {
+          ...lastGoodHubsEnvelope.meta,
+          status: "HISTORICAL",
+          note: `Open-Meteo temporarily limited (${errMsg}); showing last verified snapshot from ${lastGoodHubsEnvelope.meta.fetchedAt}.`,
+        },
+      };
+    }
     return {
       data: [],
       meta: {
@@ -285,7 +300,7 @@ export async function getGlobalHubWeather(): Promise<ApiEnvelope<GlobalHubWeathe
         source: "Open-Meteo Batch Weather & Air Quality",
         sourceUrl: "https://open-meteo.com",
         fetchedAt: new Date().toISOString(),
-        note: err instanceof Error ? err.message : "Batch weather request failed.",
+        note: errMsg,
       },
     };
   }

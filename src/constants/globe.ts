@@ -269,11 +269,11 @@ export const DATA_SOURCES = [
     freshness: "Near Real-Time",
   },
   {
-    name: "Public RSS & GDELT Feeds",
-    domain: "Global News Intelligence",
+    name: "Verified Public RSS (BBC, NPR, NASA, Ars, DW, Al Jazeera, The Hindu, NDTV)",
+    domain: "Global & India News Intelligence",
     url: "https://www.bbc.com/news",
     authRequired: false,
-    freshness: "Live Syndication",
+    freshness: "Auto-Sync (2 min)",
   },
   {
     name: "WhereTheISS & CelesTrak GP",

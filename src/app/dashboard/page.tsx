@@ -1,30 +1,47 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  AlertTriangle,
+  ArrowRight,
   ArrowUpRight,
+  Clock,
   CloudSun,
+  Download,
+  FileText,
   Flame,
   Globe2,
   Newspaper,
   Orbit,
+  Printer,
   Radio,
+  RefreshCw,
+  ShieldCheck,
   Sun,
   Users,
+  Wind,
 } from "lucide-react";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { WorldClockBar } from "@/components/layout/WorldClockBar";
 import { TelemetryChart } from "@/components/charts/TelemetryChart";
 import { WorldMap } from "@/components/maps/WorldMap";
+import { useAutoRefreshCountdown } from "@/hooks/useAutoRefreshCountdown";
+import {
+  buildBriefingJson,
+  buildBriefingMarkdown,
+  downloadTextFile,
+} from "@/lib/utilities/briefing";
 import { formatCompactNumber, formatCoords, formatRelativeTime } from "@/lib/utilities/format";
 import { cn } from "@/lib/utilities/cn";
 import type {
+  AlertsResponse,
   ApiEnvelope,
   CountrySummary,
   EarthquakeEvent,
+  GlobalAlert,
   GlobalHubWeather,
   IssTelemetry,
   NaturalEvent,
@@ -33,6 +50,7 @@ import type {
 } from "@/types";
 
 const FEATURED_HUB_IDS = ["new-delhi", "london", "new-york", "tokyo", "sydney", "singapore"];
+const REFRESH_INTERVAL_MS = 2 * 60_000; // Strict 2-minute live sync across command center
 
 function aqiChipClass(aqi: number | null): string {
   if (aqi === null) return "border-white/10 text-slate-400";
@@ -42,8 +60,30 @@ function aqiChipClass(aqi: number | null): string {
   return "border-emerald-400/35 bg-emerald-500/10 text-emerald-200";
 }
 
+function alertSeverityStyle(severity: GlobalAlert["severity"]): string {
+  if (severity === "critical") return "border-rose-500/45 bg-rose-500/[0.09] hover:border-rose-400/70";
+  if (severity === "warning") return "border-amber-400/35 bg-amber-500/[0.07] hover:border-amber-300/60";
+  return "border-cyan-400/25 bg-cyan-500/[0.05] hover:border-cyan-400/50";
+}
+
+function AlertDomainIcon({ domain }: { domain: GlobalAlert["domain"] }) {
+  switch (domain) {
+    case "seismic":
+      return <Activity className="h-3.5 w-3.5 text-orange-300 shrink-0" aria-hidden="true" />;
+    case "air-quality":
+      return <Wind className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />;
+    case "space":
+      return <Orbit className="h-3.5 w-3.5 text-sky-300 shrink-0" aria-hidden="true" />;
+    case "event":
+      return <Flame className="h-3.5 w-3.5 text-rose-300 shrink-0" aria-hidden="true" />;
+    case "news":
+      return <Newspaper className="h-3.5 w-3.5 text-cyan-300 shrink-0" aria-hidden="true" />;
+  }
+}
+
 export default function DashboardPage() {
   const [mapLayer, setMapLayer] = useState<"events" | "seismic">("events");
+  const forceFreshRef = useRef(false);
 
   const { data: countriesEnv, isLoading: loadingCountries } = useQuery<ApiEnvelope<CountrySummary[]>>({
     queryKey: ["countries-all"],
@@ -51,38 +91,109 @@ export default function DashboardPage() {
     staleTime: 10 * 60_000,
   });
 
-  const { data: newsBundle } = useQuery<{
+  const {
+    data: alertsEnv,
+    isFetching: fetchingAlerts,
+    dataUpdatedAt: alertsUpdatedAt,
+    refetch: refetchAlerts,
+  } = useQuery<AlertsResponse>({
+    queryKey: ["global-alerts"],
+    queryFn: async () => {
+      const fresh = forceFreshRef.current;
+      const url = fresh ? "/api/alerts?fresh=1" : "/api/alerts";
+      return (await fetch(url, { cache: "no-store" })).json();
+    },
+    staleTime: 60_000,
+    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchOnWindowFocus: true,
+  });
+
+  const {
+    data: newsBundle,
+    isFetching: fetchingNews,
+    refetch: refetchNews,
+  } = useQuery<{
     news: ApiEnvelope<NewsItem[]>;
     events: ApiEnvelope<NaturalEvent[]>;
   }>({
     queryKey: ["dashboard-news-events"],
-    queryFn: async () => (await fetch("/api/news")).json(),
-    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const url = forceFreshRef.current ? "/api/news?fresh=1" : "/api/news";
+      return (await fetch(url, { cache: "no-store" })).json();
+    },
+    staleTime: 60_000,
+    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchOnWindowFocus: true,
   });
 
-  const { data: quakesEnv } = useQuery<ApiEnvelope<EarthquakeEvent[]>>({
+  const {
+    data: quakesEnv,
+    isFetching: fetchingQuakes,
+    refetch: refetchQuakes,
+  } = useQuery<ApiEnvelope<EarthquakeEvent[]>>({
     queryKey: ["dashboard-seismic"],
-    queryFn: async () => (await fetch("/api/seismic?mag=2.5&period=day")).json(),
-    staleTime: 2 * 60_000,
+    queryFn: async () => {
+      const url = forceFreshRef.current
+        ? "/api/seismic?mag=2.5&period=day&fresh=1"
+        : "/api/seismic?mag=2.5&period=day";
+      return (await fetch(url, { cache: "no-store" })).json();
+    },
+    staleTime: 60_000,
+    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchOnWindowFocus: true,
   });
 
   const { data: issEnv } = useQuery<ApiEnvelope<IssTelemetry | null>>({
     queryKey: ["iss-live"],
-    queryFn: async () => (await fetch("/api/space?only=iss")).json(),
+    queryFn: async () => (await fetch("/api/space?only=iss", { cache: "no-store" })).json(),
     refetchInterval: 20_000,
   });
 
-  const { data: spaceWeatherEnv } = useQuery<ApiEnvelope<SpaceWeatherSummary | null>>({
+  const {
+    data: spaceWeatherEnv,
+    isFetching: fetchingSpace,
+    refetch: refetchSpace,
+  } = useQuery<ApiEnvelope<SpaceWeatherSummary | null>>({
     queryKey: ["dashboard-space-weather"],
-    queryFn: async () => (await fetch("/api/space?only=weather")).json(),
-    staleTime: 2 * 60_000,
+    queryFn: async () => (await fetch("/api/space?only=weather", { cache: "no-store" })).json(),
+    staleTime: 60_000,
+    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchOnWindowFocus: true,
   });
 
-  const { data: hubsEnv } = useQuery<ApiEnvelope<GlobalHubWeather[]>>({
+  const {
+    data: hubsEnv,
+    isFetching: fetchingHubs,
+    refetch: refetchHubs,
+  } = useQuery<ApiEnvelope<GlobalHubWeather[]>>({
     queryKey: ["global-weather-hubs"],
-    queryFn: async () => (await fetch("/api/weather/hubs")).json(),
-    staleTime: 5 * 60_000,
+    queryFn: async () => (await fetch("/api/weather/hubs", { cache: "no-store" })).json(),
+    staleTime: 60_000,
+    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchOnWindowFocus: true,
   });
+
+  const isSyncing = fetchingAlerts || fetchingNews || fetchingQuakes || fetchingSpace || fetchingHubs;
+  const { countdownLabel, lastUpdatedLabel } = useAutoRefreshCountdown(
+    alertsUpdatedAt,
+    REFRESH_INTERVAL_MS,
+    isSyncing
+  );
+
+  const handleManualSync = async () => {
+    forceFreshRef.current = true;
+    try {
+      await Promise.all([
+        refetchAlerts(),
+        refetchNews(),
+        refetchQuakes(),
+        refetchSpace(),
+        refetchHubs(),
+      ]);
+    } finally {
+      forceFreshRef.current = false;
+    }
+  };
 
   const countries = useMemo(() => countriesEnv?.data ?? [], [countriesEnv]);
   const totalPopulation = useMemo(
@@ -110,10 +221,23 @@ export default function DashboardPage() {
 
   const events = useMemo(() => newsBundle?.events.data ?? [], [newsBundle]);
   const quakes = useMemo(() => quakesEnv?.data ?? [], [quakesEnv]);
-  const news = newsBundle?.news.data ?? [];
+  const news = useMemo(() => newsBundle?.news.data ?? [], [newsBundle]);
+  const alerts = useMemo(() => alertsEnv?.data ?? [], [alertsEnv]);
   const iss = issEnv?.data ?? null;
   const sw = spaceWeatherEnv?.data ?? null;
   const allHubs = useMemo(() => hubsEnv?.data ?? [], [hubsEnv]);
+
+  const alertCounts = useMemo(() => {
+    let critical = 0;
+    let warning = 0;
+    let advisory = 0;
+    for (const a of alerts) {
+      if (a.severity === "critical") critical++;
+      else if (a.severity === "warning") warning++;
+      else advisory++;
+    }
+    return { critical, warning, advisory };
+  }, [alerts]);
 
   const featuredHubs = useMemo(() => {
     if (allHubs.length === 0) return [];
@@ -127,9 +251,10 @@ export default function DashboardPage() {
     if (allHubs.length === 0) return null;
     const warmest = [...allHubs].sort((a, b) => b.temperatureC - a.temperatureC)[0];
     const coolest = [...allHubs].sort((a, b) => a.temperatureC - b.temperatureC)[0];
-    const worstAqi = allHubs
-      .filter((h) => h.usAqi !== null)
-      .sort((a, b) => (b.usAqi ?? 0) - (a.usAqi ?? 0))[0] ?? null;
+    const worstAqi =
+      allHubs
+        .filter((h) => h.usAqi !== null)
+        .sort((a, b) => (b.usAqi ?? 0) - (a.usAqi ?? 0))[0] ?? null;
     return { warmest, coolest, worstAqi };
   }, [allHubs]);
 
@@ -159,10 +284,40 @@ export default function DashboardPage() {
     [quakes]
   );
 
+  const exportBriefing = (format: "md" | "json") => {
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+    const input = {
+      scopeTitle: "Global Intelligence Briefing",
+      alerts,
+      alertsNote: alertsEnv?.meta.note,
+      latestNews: news.slice(0, 10),
+      quakes,
+      spaceWeather: sw,
+      hubs: allHubs,
+      naturalEventsCount: events.length,
+      countriesCount: countries.length,
+      worldPopulation: totalPopulation,
+      iss,
+    };
+    if (format === "md") {
+      downloadTextFile(
+        `atlas-prime-briefing-${stamp}.md`,
+        buildBriefingMarkdown(input),
+        "text/markdown;charset=utf-8"
+      );
+    } else {
+      downloadTextFile(
+        `atlas-prime-briefing-${stamp}.json`,
+        buildBriefingJson(input),
+        "application/json;charset=utf-8"
+      );
+    }
+  };
+
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-cyan-400">
             Command Center
@@ -171,32 +326,162 @@ export default function DashboardPage() {
             Global Intelligence Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Unified real-time telemetry, seismic monitoring, NOAA space weather, 16-hub climate data, and verified news feeds.
+            Unified real-time telemetry, seismic monitoring, NOAA space weather, 16-hub climate data, and verified India &amp; global news feeds.
           </p>
+          <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] text-cyan-200">
+            <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span aria-live="polite">
+              Auto-refresh: 2m · Next sync {countdownLabel}
+              {lastUpdatedLabel ? ` · Updated ${lastUpdatedLabel}` : ""}
+            </span>
+          </div>
         </div>
-        <div className="flex flex-wrap gap-2">
+
+        <div className="no-print flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void handleManualSync()}
+            disabled={isSyncing}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-50"
+          >
+            <RefreshCw className={cn("h-3.5 w-3.5", isSyncing && "animate-spin")} aria-hidden="true" />
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={() => exportBriefing("md")}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white hover:border-cyan-400/40"
+          >
+            <FileText className="h-3.5 w-3.5 text-cyan-300" aria-hidden="true" />
+            Briefing .MD
+          </button>
+          <button
+            type="button"
+            onClick={() => exportBriefing("json")}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white hover:border-cyan-400/40"
+          >
+            <Download className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
+            Briefing JSON
+          </button>
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white hover:border-cyan-400/40"
+          >
+            <Printer className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+            Print / PDF
+          </button>
           <Link
             href="/globe"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-3.5 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-3 py-2 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20"
           >
             <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
             Launch 3D Globe
           </Link>
           <Link
             href="/weather"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white hover:border-cyan-400/40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white hover:border-cyan-400/40"
           >
             <Radio className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
             Live Radar
           </Link>
           <Link
             href="/compare"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-medium text-white hover:border-cyan-400/40"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-2 text-xs font-medium text-white hover:border-cyan-400/40"
           >
             Compare Locations
           </Link>
         </div>
       </div>
+
+      {/* Live Critical Alerts & Breaking News Banner */}
+      <section
+        aria-label="Live active alerts and breaking news"
+        className="glass-panel rounded-2xl p-4 space-y-3 border-amber-400/20"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {alerts.length > 0 ? (
+              <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" aria-hidden="true" />
+            ) : (
+              <ShieldCheck className="h-4 w-4 text-emerald-400 shrink-0" aria-hidden="true" />
+            )}
+            <h2 className="text-sm font-semibold text-white">
+              Live Alerts &amp; Breaking Signals
+            </h2>
+            <span className="rounded-full border border-rose-400/40 bg-rose-500/15 px-2 py-0.5 font-mono text-[10px] text-rose-200">
+              {alertCounts.critical} Critical
+            </span>
+            <span className="rounded-full border border-amber-400/40 bg-amber-500/15 px-2 py-0.5 font-mono text-[10px] text-amber-200">
+              {alertCounts.warning} Warning
+            </span>
+            <span className="rounded-full border border-cyan-400/35 bg-cyan-500/15 px-2 py-0.5 font-mono text-[10px] text-cyan-200">
+              {alertCounts.advisory} Advisory
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] font-mono">
+            <ProvenanceBadge status={alertsEnv?.meta.status ?? "UNAVAILABLE"} />
+            <Link href="/news" className="text-cyan-300 hover:underline inline-flex items-center gap-1">
+              Full Newsroom <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </Link>
+          </div>
+        </div>
+
+        {alerts.length > 0 ? (
+          <div className="grid gap-2.5 md:grid-cols-3">
+            {alerts.slice(0, 3).map((alert) => {
+              const inner = (
+                <>
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+                    <span className="inline-flex items-center gap-1.5 text-slate-200 truncate">
+                      <AlertDomainIcon domain={alert.domain} />
+                      <span className="uppercase">{alert.severity}</span>
+                      <span>· {alert.metricLabel}</span>
+                    </span>
+                    {alert.external ? (
+                      <ArrowUpRight className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <ArrowRight className="h-3.5 w-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                    )}
+                  </div>
+                  <p className="mt-1.5 text-xs font-semibold text-white line-clamp-2 leading-snug">
+                    {alert.title}
+                  </p>
+                  <p className="mt-1 text-[10px] font-mono text-slate-400">
+                    {alert.source} · {formatRelativeTime(alert.timestamp)}
+                  </p>
+                </>
+              );
+
+              return alert.external ? (
+                <a
+                  key={alert.id}
+                  href={alert.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={cn("block rounded-xl border p-3 transition", alertSeverityStyle(alert.severity))}
+                >
+                  {inner}
+                </a>
+              ) : (
+                <Link
+                  key={alert.id}
+                  href={alert.href}
+                  className={cn("block rounded-xl border p-3 transition", alertSeverityStyle(alert.severity))}
+                >
+                  {inner}
+                </Link>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="text-xs text-slate-400">
+            {alertsEnv
+              ? "All monitored seismic, air quality, space weather, natural event, and breaking news feeds are currently quiet."
+              : "Syncing live alert feeds…"}
+          </p>
+        )}
+      </section>
 
       {/* Synchronized World Clocks */}
       <WorldClockBar />
@@ -302,7 +587,7 @@ export default function DashboardPage() {
                   : "Real-time seismic epicenters from USGS Earthquake Hazards Program"}
               </p>
             </div>
-            <div className="inline-flex rounded-lg border border-white/12 bg-[#050c1a] p-0.5 text-[11px] font-mono">
+            <div className="no-print inline-flex rounded-lg border border-white/12 bg-[#050c1a] p-0.5 text-[11px] font-mono">
               <button
                 type="button"
                 onClick={() => setMapLayer("events")}
@@ -378,7 +663,7 @@ export default function DashboardPage() {
           />
           <Link
             href="/countries"
-            className="inline-flex items-center gap-1 text-xs font-medium text-cyan-300 hover:text-cyan-200 self-end"
+            className="no-print inline-flex items-center gap-1 text-xs font-medium text-cyan-300 hover:text-cyan-200 self-end"
           >
             Explore all countries <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
           </Link>
@@ -404,7 +689,7 @@ export default function DashboardPage() {
                 </p>
               )}
             </div>
-            <Link href="/weather" className="text-xs text-cyan-300 hover:text-cyan-200 shrink-0">
+            <Link href="/weather" className="no-print text-xs text-cyan-300 hover:text-cyan-200 shrink-0">
               All 16 Hubs →
             </Link>
           </div>
@@ -442,8 +727,8 @@ export default function DashboardPage() {
               Latest Verified News
             </h2>
             <div className="flex items-center gap-3">
-              <ProvenanceBadge status={newsBundle?.news.meta.status ?? "SAMPLE"} source="RSS Feeds" />
-              <Link href="/news" className="text-xs text-cyan-300 hover:text-cyan-200">
+              <ProvenanceBadge status={newsBundle?.news.meta.status ?? "SAMPLE"} source="13 RSS Feeds" />
+              <Link href="/news" className="no-print text-xs text-cyan-300 hover:text-cyan-200">
                 All feeds →
               </Link>
             </div>
@@ -451,12 +736,12 @@ export default function DashboardPage() {
 
           {news.length > 0 ? (
             <ul className="divide-y divide-white/[0.06]">
-              {news.slice(0, 5).map((item) => (
+              {news.slice(0, 6).map((item) => (
                 <li key={item.id} className="py-3 first:pt-0 last:pb-0">
                   <a
                     href={item.url}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="group flex items-start justify-between gap-3"
                   >
                     <div>
@@ -464,7 +749,16 @@ export default function DashboardPage() {
                         {item.title}
                       </p>
                       <p className="mt-1 text-[11px] font-mono text-slate-400">
-                        <span className="text-cyan-400">{item.category}</span> · {item.source} · {formatRelativeTime(item.publishedAt)}
+                        <span className="text-cyan-400">{item.category}</span>
+                        {item.region === "India" && (
+                          <span className="ml-1.5 rounded border border-amber-400/35 bg-amber-500/10 px-1 py-0.5 text-[9px] text-amber-200">
+                            India
+                          </span>
+                        )}{" "}
+                        · {item.source} ·{" "}
+                        <span title={new Date(item.publishedAt).toUTCString()}>
+                          {formatRelativeTime(item.publishedAt)}
+                        </span>
                       </p>
                     </div>
                     <ArrowUpRight className="h-4 w-4 shrink-0 text-slate-500 group-hover:text-cyan-300" aria-hidden="true" />
@@ -492,7 +786,7 @@ export default function DashboardPage() {
           <ProvenanceBadge status={quakesEnv?.meta.status ?? "SAMPLE"} source="USGS Seismic" />
           <ProvenanceBadge status={spaceWeatherEnv?.meta.status ?? "SAMPLE"} source="NOAA SWPC" />
           <ProvenanceBadge status={hubsEnv?.meta.status ?? "SAMPLE"} source="Open-Meteo 16-Hubs" />
-          <ProvenanceBadge status={newsBundle?.news.meta.status ?? "SAMPLE"} source="Public RSS" />
+          <ProvenanceBadge status={newsBundle?.news.meta.status ?? "SAMPLE"} source="13 Verified RSS" />
           <ProvenanceBadge status={issEnv?.meta.status ?? "SAMPLE"} source="WhereTheISS" />
         </div>
       </div>

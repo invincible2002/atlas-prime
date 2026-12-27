@@ -35,6 +35,8 @@ function NewsContent() {
   const initialTab = sp.get("tab") === "seismic" ? "seismic" : sp.get("tab") === "events" ? "events" : "news";
   const [tab, setTab] = useState<"news" | "events" | "seismic">(initialTab);
   const [category, setCategory] = useState<string>("All");
+  const [newsRegion, setNewsRegion] = useState<"All" | "Global" | "India">("All");
+  const [newsSource, setNewsSource] = useState<string>("All");
   const [search, setSearch] = useState("");
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [quakeMag, setQuakeMag] = useState<"all" | "2.5" | "4.5">("2.5");
@@ -122,9 +124,13 @@ function NewsContent() {
   });
 
   const rawNewsItems = data?.news.data ?? [];
-  const newsItems = bookmarkedOnly
-    ? rawNewsItems.filter((item) => bookmarks.includes(item.url))
-    : rawNewsItems;
+  const availableSources = Array.from(new Set(rawNewsItems.map((i) => i.source))).sort();
+  const newsItems = rawNewsItems.filter((item) => {
+    if (newsRegion !== "All" && (item.region ?? "Global") !== newsRegion) return false;
+    if (newsSource !== "All" && item.source !== newsSource) return false;
+    if (bookmarkedOnly && !bookmarks.includes(item.url)) return false;
+    return true;
+  });
   const events = data?.events.data ?? [];
   const quakes = seismicEnv?.data ?? [];
   const isRefreshing = tab === "seismic" ? fetchingQuakes : fetchingNews;
@@ -259,20 +265,61 @@ function NewsContent() {
                 />
               </div>
 
-              <button
-                type="button"
-                onClick={() => setBookmarkedOnly((v) => !v)}
-                aria-pressed={bookmarkedOnly}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition self-start sm:self-auto",
-                  bookmarkedOnly
-                    ? "border-amber-400/55 bg-amber-500/15 text-amber-200"
-                    : "border-white/12 bg-white/[0.03] text-slate-300 hover:text-white"
-                )}
-              >
-                <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                Saved Only ({bookmarks.length})
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex rounded-xl border border-white/12 bg-black/40 p-0.5 text-xs font-mono" role="group" aria-label="Filter news by region">
+                  {(["All", "Global", "India"] as const).map((reg) => (
+                    <button
+                      key={reg}
+                      type="button"
+                      onClick={() => setNewsRegion(reg)}
+                      aria-pressed={newsRegion === reg}
+                      className={cn(
+                        "rounded-lg px-2.5 py-1.5 transition",
+                        newsRegion === reg
+                          ? reg === "India"
+                            ? "bg-amber-500/20 text-amber-200 border border-amber-400/40"
+                            : "bg-cyan-400/15 text-cyan-200 border border-cyan-400/40"
+                          : "text-slate-400 hover:text-white border border-transparent"
+                      )}
+                    >
+                      {reg}
+                    </button>
+                  ))}
+                </div>
+
+                <label htmlFor="news-source-filter" className="visually-hidden">
+                  Filter by publisher source
+                </label>
+                <select
+                  id="news-source-filter"
+                  value={newsSource}
+                  onChange={(e) => setNewsSource(e.target.value)}
+                  aria-label="Filter by publisher source"
+                  className="rounded-xl border border-white/12 bg-black/40 px-2.5 py-2 text-xs font-mono text-slate-200 focus:border-cyan-400"
+                >
+                  <option value="All">All Sources ({availableSources.length})</option>
+                  {availableSources.map((src) => (
+                    <option key={src} value={src}>
+                      {src}
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  type="button"
+                  onClick={() => setBookmarkedOnly((v) => !v)}
+                  aria-pressed={bookmarkedOnly}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition self-start sm:self-auto",
+                    bookmarkedOnly
+                      ? "border-amber-400/55 bg-amber-500/15 text-amber-200"
+                      : "border-white/12 bg-white/[0.03] text-slate-300 hover:text-white"
+                  )}
+                >
+                  <BookmarkCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                  Saved Only ({bookmarks.length})
+                </button>
+              </div>
             </div>
 
             <div className="flex flex-wrap gap-1.5 border-t border-white/[0.06] pt-3">
@@ -314,9 +361,16 @@ function NewsContent() {
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-[0.14em]">
-                        <span className="rounded border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-cyan-300">
-                          {item.category}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded border border-cyan-400/30 bg-cyan-400/10 px-2 py-0.5 text-cyan-300">
+                            {item.category}
+                          </span>
+                          {item.region === "India" && (
+                            <span className="rounded border border-amber-400/35 bg-amber-500/12 px-1.5 py-0.5 text-amber-200">
+                              India
+                            </span>
+                          )}
+                        </div>
                         <span className="text-slate-400" title={new Date(item.publishedAt).toUTCString()}>
                           {formatRelativeTime(item.publishedAt)}
                         </span>

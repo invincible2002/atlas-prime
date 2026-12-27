@@ -10,6 +10,7 @@ import {
   ArrowUpRight,
   Bell,
   Clock,
+  Download,
   Flame,
   Newspaper,
   Orbit,
@@ -20,6 +21,11 @@ import {
 } from "lucide-react";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { useAutoRefreshCountdown } from "@/hooks/useAutoRefreshCountdown";
+import {
+  buildBriefingJson,
+  buildBriefingMarkdown,
+  downloadTextFile,
+} from "@/lib/utilities/briefing";
 import { formatRelativeTime } from "@/lib/utilities/format";
 import { cn } from "@/lib/utilities/cn";
 import type { AlertsResponse, GlobalAlert } from "@/types";
@@ -321,6 +327,11 @@ export function AlertCenter() {
                             <span className="rounded border border-cyan-400/35 bg-cyan-500/15 px-1.5 py-0.5 uppercase tracking-wider text-cyan-200">
                               {item.category}
                             </span>
+                            {item.region === "India" && (
+                              <span className="rounded border border-amber-400/35 bg-amber-500/15 px-1.5 py-0.5 uppercase tracking-wider text-amber-200">
+                                India
+                              </span>
+                            )}
                             <span className="text-slate-300">{item.source}</span>
                           </div>
                           <ArrowUpRight
@@ -441,8 +452,8 @@ export function AlertCenter() {
                 )}
               </div>
 
-              {/* Footer quick links */}
-              <div className="border-t border-white/[0.08] px-5 py-3 flex items-center justify-between gap-2 text-[11px] font-mono">
+              {/* Footer quick links + briefing export */}
+              <div className="border-t border-white/[0.08] px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
                 <div className="flex items-center gap-3 text-cyan-300">
                   <Link href="/news" onClick={() => setOpen(false)} className="hover:underline">
                     News
@@ -457,7 +468,48 @@ export function AlertCenter() {
                     Space
                   </Link>
                 </div>
-                <span className="text-[10px] text-slate-500">Auto-sync 2m · Verified only</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+                      downloadTextFile(
+                        `atlas-prime-alerts-${stamp}.md`,
+                        buildBriefingMarkdown({
+                          scopeTitle: "Live Alert & Verified News Briefing",
+                          alerts,
+                          alertsNote: env?.meta.note,
+                          latestNews,
+                        }),
+                        "text/markdown;charset=utf-8"
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-white/15 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-400/50 hover:text-white"
+                  >
+                    <Download className="h-2.5 w-2.5" aria-hidden="true" />
+                    MD
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
+                      downloadTextFile(
+                        `atlas-prime-alerts-${stamp}.json`,
+                        buildBriefingJson({
+                          scopeTitle: "Live Alert & Verified News Briefing",
+                          alerts,
+                          alertsNote: env?.meta.note,
+                          latestNews,
+                        }),
+                        "application/json;charset=utf-8"
+                      );
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-white/15 px-2 py-0.5 text-[10px] text-slate-200 hover:border-cyan-400/50 hover:text-white"
+                  >
+                    <Download className="h-2.5 w-2.5" aria-hidden="true" />
+                    JSON
+                  </button>
+                </div>
               </div>
             </div>
           </div>,

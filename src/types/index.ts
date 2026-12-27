@@ -336,3 +336,23 @@ export interface RadarMeta {
   fetchedAt: string;
 }
 
+export interface AtmosphericGridPoint {
+  lat: number;
+  lng: number;
+  windSpeedKmh: number;
+  windDirectionDeg: number;
+  cloudCoverPct: number;
+  precipitationMm: number;
+}
+
+export interface AtmosphericGrid {
+  cols: number;
+  rows: number;
+  minLat: number;
+  maxLat: number;
+  minLng: number;
+  maxLng: number;
+  points: AtmosphericGridPoint[];
+}
+
+

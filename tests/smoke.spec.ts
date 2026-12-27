@@ -60,6 +60,12 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     const hubsJson = await hubs.json();
     expect(Array.isArray(hubsJson.data)).toBe(true);
     expect(hubsJson.meta?.source).toContain("Open-Meteo");
+
+    const grid = await request.get("/api/weather/grid?bbox=60,10,95,40");
+    expect(grid.status()).toBe(200);
+    const gridJson = await grid.json();
+    expect(Array.isArray(gridJson.data?.points)).toBe(true);
+    expect(gridJson.meta?.source).toContain("Open-Meteo");
   });
 
   test("compare page renders route map, share button, presets, and charts", async ({ page }) => {
@@ -118,8 +124,14 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
 
   test("weather hub displays global station grid, unit toggle, and radar controls", async ({ page }) => {
     const cartoRequests: string[] = [];
+    const badZoomRadarRequests: string[] = [];
     page.on("request", (req) => {
-      if (req.url().includes("cartocdn.com")) cartoRequests.push(req.url());
+      const url = req.url();
+      if (url.includes("cartocdn.com")) cartoRequests.push(url);
+      if (url.includes("tilecache.rainviewer.com")) {
+        const m = url.match(/\/(?:256|512)\/(\d+)\//);
+        if (m && Number(m[1]) > 7) badZoomRadarRequests.push(url);
+      }
     });
     await page.goto("/weather");
     await expect(page.getByRole("heading", { name: /Global Hub Weather & Live Radar/i })).toBeVisible();
@@ -129,6 +141,19 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("heading", { name: /Global Weather Hubs/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Global$/i })).toBeVisible();
     await expect(page.getByRole("button", { name: "NEXRAD", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Clouds", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Wind", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Rain FX", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Sat Precip", exact: true })).toBeVisible();
+    // Zoom in repeatedly and confirm RainViewer tiles never exceed native zoom 7
+    const zoomIn = page.locator(".maplibregl-ctrl-zoom-in");
+    if (await zoomIn.isVisible()) {
+      for (let i = 0; i < 4; i++) {
+        await zoomIn.click();
+        await page.waitForTimeout(120);
+      }
+    }
     expect(cartoRequests).toEqual([]);
+    expect(badZoomRadarRequests).toEqual([]);
   });
 });

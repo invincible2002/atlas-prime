@@ -7,17 +7,22 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ChevronLeft,
   ChevronRight,
+  Cloud,
+  CloudRain,
   Globe2,
   Layers,
   MapPin,
   Pause,
   Play,
   Radio,
+  Satellite,
+  Wind,
 } from "lucide-react";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
+import { AtmosphericOverlay } from "@/components/maps/AtmosphericOverlay";
 import { cn } from "@/lib/utilities/cn";
-import type { ApiEnvelope, GlobalHubWeather, RadarMeta } from "@/types";
+import type { ApiEnvelope, AtmosphericGrid, GlobalHubWeather, RadarMeta } from "@/types";
 
 interface WeatherRadarMapProps {
   lat: number;
@@ -31,7 +36,7 @@ interface WeatherRadarMapProps {
 
 type RadarScheme = 2 | 4 | 6;
 type BaseStyle = "dark" | "satellite";
-type SpeedPreset = { label: string; ms: number };
+type SpeedPreset = { label: string; ms: number; mult: number };
 
 const SCHEMES: Array<{ id: RadarScheme; label: string; legend: string }> = [
   {
@@ -52,10 +57,13 @@ const SCHEMES: Array<{ id: RadarScheme; label: string; legend: string }> = [
 ];
 
 const SPEEDS: SpeedPreset[] = [
-  { label: "0.5×", ms: 1300 },
-  { label: "1×", ms: 850 },
-  { label: "2×", ms: 420 },
+  { label: "0.5×", ms: 1600, mult: 0.55 },
+  { label: "1×", ms: 1050, mult: 1.0 },
+  { label: "2×", ms: 580, mult: 1.85 },
 ];
+
+// RainViewer free public radar tiles support native zoom up to 7; MapLibre smoothly over-zooms beyond z=7
+const RAINVIEWER_MAX_NATIVE_ZOOM = 7;
 
 function formatTempShort(tempC: number, unit: "C" | "F"): string {
   const val = unit === "F" ? (tempC * 9) / 5 + 32 : tempC;
@@ -74,7 +82,7 @@ function WeatherRadarInner({
   lat,
   lng,
   label,
-  height = "400px",
+  height = "420px",
   unit = "C",
   hubs = [],
   onSelectHub,
@@ -84,20 +92,52 @@ function WeatherRadarInner({
   const markerRef = useRef<maplibregl.Marker | null>(null);
   const hubMarkersRef = useRef<maplibregl.Marker[]>([]);
 
+  // Double-buffer state for flicker-free cross-fade radar playback
+  const activeBufRef = useRef<0 | 1>(0);
+  const fadeRafRef = useRef<number>(0);
+  const opacityRef = useRef<number>(0.7);
+  const appliedUrlRef = useRef<string>("");
+
   const [viewMode, setViewMode] = useState<"local" | "global">("local");
   const [baseStyle, setBaseStyle] = useState<BaseStyle>("dark");
   const [scheme, setScheme] = useState<RadarScheme>(2);
-  const [opacity, setOpacity] = useState(0.68);
+  const [opacity, setOpacity] = useState(0.7);
   const [speedIdx, setSpeedIdx] = useState(1);
   const [frameIdx, setFrameIdx] = useState(0);
   const [playing, setPlaying] = useState(true);
   const [showRadar, setShowRadar] = useState(true);
+  const [showSatPrecip, setShowSatPrecip] = useState(false);
+  const [showClouds, setShowClouds] = useState(true);
+  const [showWind, setShowWind] = useState(true);
+  const [showRainFx, setShowRainFx] = useState(true);
+
+  useEffect(() => {
+    opacityRef.current = opacity;
+  }, [opacity]);
 
   const { data: radarEnv } = useQuery<ApiEnvelope<RadarMeta | null>>({
     queryKey: ["rainviewer-radar"],
     queryFn: async () => (await fetch("/api/radar")).json(),
     staleTime: 3 * 60_000,
     refetchInterval: 5 * 60_000,
+  });
+
+  // Fetch global or regional live Open-Meteo wind / cloud cover / precipitation vectors
+  const gridQueryKey =
+    viewMode === "global"
+      ? "global"
+      : `${Math.round(lng / 5) * 5 - 20},${Math.round(lat / 5) * 5 - 15},${Math.round(lng / 5) * 5 + 20},${Math.round(lat / 5) * 5 + 15}`;
+
+  const { data: gridEnv } = useQuery<ApiEnvelope<AtmosphericGrid | null>>({
+    queryKey: ["atmospheric-grid", gridQueryKey],
+    queryFn: async () => {
+      const url =
+        viewMode === "global"
+          ? "/api/weather/grid"
+          : `/api/weather/grid?bbox=${encodeURIComponent(gridQueryKey)}`;
+      return (await fetch(url)).json();
+    },
+    staleTime: 10 * 60_000,
   });
 
   const frames = radarEnv?.data?.past ?? [];
@@ -155,6 +195,14 @@ function WeatherRadarInner({
             tileSize: 256,
             maxzoom: 18,
           },
+          "gibs-imerg": {
+            type: "raster",
+            tiles: [
+              "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/IMERG_Precipitation_Rate/default/default/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png",
+            ],
+            tileSize: 256,
+            maxzoom: 6,
+          },
         },
         layers: [
           { id: "bg", type: "background", paint: { "background-color": "#040914" } },
@@ -164,6 +212,13 @@ function WeatherRadarInner({
             type: "raster",
             source: "base-sat",
             layout: { visibility: "none" },
+          },
+          {
+            id: "gibs-imerg-layer",
+            type: "raster",
+            source: "gibs-imerg",
+            layout: { visibility: "none" },
+            paint: { "raster-opacity": 0.65 },
           },
           {
             id: "dark-labels-layer",
@@ -183,7 +238,7 @@ function WeatherRadarInner({
       center: [lng, lat],
       zoom: 5,
       minZoom: 1,
-      maxZoom: 12,
+      maxZoom: 11,
       attributionControl: false,
     });
 
@@ -191,6 +246,7 @@ function WeatherRadarInner({
     mapRef.current = map;
 
     return () => {
+      cancelAnimationFrame(fadeRafRef.current);
       hubMarkersRef.current.forEach((m) => m.remove());
       hubMarkersRef.current = [];
       markerRef.current?.remove();
@@ -201,7 +257,7 @@ function WeatherRadarInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch basemap visibility reliably even while raster tiles are still loading
+  // Switch basemap visibility immediately (even while tiles are still loading)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -218,6 +274,21 @@ function WeatherRadarInner({
       map.off("load", syncBase);
     };
   }, [baseStyle]);
+
+  // Toggle NASA GIBS global satellite precipitation rate layer
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const syncSatPrecip = () => {
+      if (!map.getLayer("gibs-imerg-layer")) return;
+      map.setLayoutProperty("gibs-imerg-layer", "visibility", showSatPrecip ? "visible" : "none");
+    };
+    syncSatPrecip();
+    map.once("load", syncSatPrecip);
+    return () => {
+      map.off("load", syncSatPrecip);
+    };
+  }, [showSatPrecip]);
 
   // Move camera between Local Station and Global Overview
   useEffect(() => {
@@ -327,51 +398,133 @@ function WeatherRadarInner({
     });
   }, [hubs, unit, viewMode, lat, lng, onSelectHub]);
 
-  // Apply precipitation radar tiles underneath label layers
+  // Double-buffered cross-fade precipitation radar (512px tiles capped strictly at maxzoom 7)
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
-    const applyLayer = () => {
-      if (!map.getLayer("base-dark-layer")) return;
-      if (map.getLayer("radar-overlay")) map.removeLayer("radar-overlay");
-      if (map.getSource("radar-src")) map.removeSource("radar-src");
-      if (!showRadar || !currentFrame) return;
+    const hideBoth = () => {
+      for (const id of ["radar-buf-0", "radar-buf-1"]) {
+        if (map.getLayer(id)) {
+          map.setPaintProperty(id, "raster-opacity", 0);
+        }
+      }
+      appliedUrlRef.current = "";
+    };
 
-      const tileUrl = `${host}${currentFrame.path}/256/{z}/{x}/{y}/${scheme}/1_1.png`;
-      map.addSource("radar-src", {
-        type: "raster",
-        tiles: [tileUrl],
-        tileSize: 256,
-        maxzoom: 12,
-      });
+    if (!showRadar || !currentFrame) {
+      cancelAnimationFrame(fadeRafRef.current);
+      hideBoth();
+      return;
+    }
+
+    const nextTileUrl = `${host}${currentFrame.path}/512/{z}/{x}/{y}/${scheme}/1_1.png`;
+    if (appliedUrlRef.current === nextTileUrl) return;
+
+    let cancelled = false;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const runSwap = () => {
+      if (cancelled || !map.getLayer("dark-labels-layer")) return;
+
+      const prevBuf = activeBufRef.current;
+      const nextBuf: 0 | 1 = prevBuf === 0 ? 1 : 0;
+      const prevLayerId = `radar-buf-${prevBuf}`;
+      const nextLayerId = `radar-buf-${nextBuf}`;
+      const nextSrcId = `radar-src-${nextBuf}`;
       const beforeId = map.getLayer("dark-labels-layer") ? "dark-labels-layer" : undefined;
-      map.addLayer(
-        {
-          id: "radar-overlay",
+
+      const src = map.getSource(nextSrcId) as maplibregl.RasterTileSource | undefined;
+      if (src) {
+        src.setTiles([nextTileUrl]);
+      } else {
+        map.addSource(nextSrcId, {
           type: "raster",
-          source: "radar-src",
-          paint: { "raster-opacity": opacity },
-        },
-        beforeId
-      );
+          tiles: [nextTileUrl],
+          tileSize: 512,
+          maxzoom: RAINVIEWER_MAX_NATIVE_ZOOM,
+        });
+        map.addLayer(
+          {
+            id: nextLayerId,
+            type: "raster",
+            source: nextSrcId,
+            paint: {
+              "raster-opacity": 0,
+              "raster-fade-duration": 0,
+            },
+          },
+          beforeId
+        );
+      }
+
+      appliedUrlRef.current = nextTileUrl;
+      activeBufRef.current = nextBuf;
+
+      const startCrossFade = () => {
+        if (cancelled) return;
+        cancelAnimationFrame(fadeRafRef.current);
+        const start = performance.now();
+        const duration = 380;
+
+        const step = (now: number) => {
+          if (cancelled) return;
+          const t = Math.min(1, (now - start) / duration);
+          const eased = t * t * (3 - 2 * t);
+          const target = opacityRef.current;
+
+          if (map.getLayer(nextLayerId)) {
+            map.setPaintProperty(nextLayerId, "raster-opacity", target * eased);
+          }
+          if (map.getLayer(prevLayerId)) {
+            map.setPaintProperty(prevLayerId, "raster-opacity", target * (1 - eased));
+          }
+          if (t < 1) {
+            fadeRafRef.current = requestAnimationFrame(step);
+          }
+        };
+        fadeRafRef.current = requestAnimationFrame(step);
+      };
+
+      const onSourceData = (ev: maplibregl.MapSourceDataEvent) => {
+        if (ev.sourceId === nextSrcId && ev.isSourceLoaded) {
+          map.off("sourcedata", onSourceData);
+          if (fallbackTimer) clearTimeout(fallbackTimer);
+          startCrossFade();
+        }
+      };
+      map.on("sourcedata", onSourceData);
+      fallbackTimer = setTimeout(() => {
+        map.off("sourcedata", onSourceData);
+        startCrossFade();
+      }, 420);
     };
 
-    applyLayer();
-    map.once("load", applyLayer);
+    if (map.getLayer("dark-labels-layer")) {
+      runSwap();
+    } else {
+      map.once("load", runSwap);
+    }
+
     return () => {
-      map.off("load", applyLayer);
+      cancelled = true;
+      if (fallbackTimer) clearTimeout(fallbackTimer);
+      map.off("load", runSwap);
     };
-    // opacity handled in dedicated effect below so slider never reloads tiles
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [host, currentFrame, showRadar, scheme]);
 
-  // Smooth opacity updates without recreating radar tile layer
+  // Smooth opacity slider updates without recreating radar tile layers
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.getLayer("radar-overlay")) return;
-    map.setPaintProperty("radar-overlay", "raster-opacity", opacity);
-  }, [opacity]);
+    if (!map) return;
+    const activeLayer = `radar-buf-${activeBufRef.current}`;
+    if (showRadar && map.getLayer(activeLayer)) {
+      map.setPaintProperty(activeLayer, "raster-opacity", opacity);
+    }
+    if (map.getLayer("gibs-imerg-layer")) {
+      map.setPaintProperty("gibs-imerg-layer", "raster-opacity", Math.min(0.85, opacity));
+    }
+  }, [opacity, showRadar]);
 
   const timeLabel = currentFrame
     ? new Date(currentFrame.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -399,12 +552,11 @@ function WeatherRadarInner({
         <div className="flex items-center gap-2">
           <Radio className="h-4 w-4 text-cyan-400" aria-hidden="true" />
           <h2 className="text-sm font-semibold text-white">
-            {viewMode === "global" ? "Global Live Radar & Hub Overlay" : "Live Precipitation Radar"}
+            {viewMode === "global" ? "Global Live Radar & Atmospheric Motion" : "Live Precipitation Radar & Motion"}
           </h2>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* View Mode Switch */}
           <div className="inline-flex rounded-lg border border-white/12 bg-black/40 p-0.5 text-[11px] font-mono">
             <button
               type="button"
@@ -446,11 +598,11 @@ function WeatherRadarInner({
             {showRadar ? "Radar ON" : "Radar OFF"}
           </button>
 
-          <ProvenanceBadge status={radarEnv?.meta.status ?? "SAMPLE"} source="RainViewer" />
+          <ProvenanceBadge status={radarEnv?.meta.status ?? "SAMPLE"} source="RainViewer + Open-Meteo" />
         </div>
       </div>
 
-      {/* Controls Toolbar */}
+      {/* Atmospheric Layer & Palette Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="inline-flex items-center gap-1 text-slate-400 mr-0.5">
@@ -472,23 +624,59 @@ function WeatherRadarInner({
               {b}
             </button>
           ))}
-          <span className="text-slate-600 mx-1">|</span>
-          {SCHEMES.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setScheme(s.id)}
-              aria-pressed={scheme === s.id}
-              className={cn(
-                "rounded-md border px-2 py-0.5 transition",
-                scheme === s.id
-                  ? "border-cyan-400/55 bg-cyan-400/15 text-cyan-200"
-                  : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
-              )}
-            >
-              {s.label}
-            </button>
-          ))}
+          <span className="text-slate-600 mx-0.5">|</span>
+          <button
+            type="button"
+            onClick={() => setShowClouds((v) => !v)}
+            aria-pressed={showClouds}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 transition",
+              showClouds
+                ? "border-slate-300/55 bg-white/12 text-white"
+                : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+            )}
+          >
+            <Cloud className="h-3 w-3" aria-hidden="true" /> Clouds
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowWind((v) => !v)}
+            aria-pressed={showWind}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 transition",
+              showWind
+                ? "border-cyan-400/55 bg-cyan-400/15 text-cyan-200"
+                : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+            )}
+          >
+            <Wind className="h-3 w-3" aria-hidden="true" /> Wind
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowRainFx((v) => !v)}
+            aria-pressed={showRainFx}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 transition",
+              showRainFx
+                ? "border-sky-400/55 bg-sky-500/15 text-sky-200"
+                : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+            )}
+          >
+            <CloudRain className="h-3 w-3" aria-hidden="true" /> Rain FX
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSatPrecip((v) => !v)}
+            aria-pressed={showSatPrecip}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 transition",
+              showSatPrecip
+                ? "border-emerald-400/55 bg-emerald-500/15 text-emerald-200"
+                : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+            )}
+          >
+            <Satellite className="h-3 w-3" aria-hidden="true" /> Sat Precip
+          </button>
         </div>
 
         <label className="flex items-center gap-2 text-slate-400">
@@ -506,21 +694,55 @@ function WeatherRadarInner({
         </label>
       </div>
 
-      {/* Map Viewport */}
+      {/* Radar Palette Row */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-slate-500">Palette:</span>
+          {SCHEMES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => setScheme(s.id)}
+              aria-pressed={scheme === s.id}
+              className={cn(
+                "rounded-md border px-2 py-0.5 transition",
+                scheme === s.id
+                  ? "border-cyan-400/55 bg-cyan-400/15 text-cyan-200"
+                  : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+              )}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-[10px] text-slate-400">
+          Wind: <span className="text-sky-300">Calm</span> · <span className="text-cyan-300">Breeze</span> ·{" "}
+          <span className="text-yellow-300">Strong</span> · <span className="text-orange-300">Gale</span>
+        </span>
+      </div>
+
+      {/* Map Viewport + Real-Data Atmospheric Motion Canvas */}
       <div className="relative overflow-hidden rounded-xl border border-white/[0.1]" style={{ height }}>
         <div
           ref={containerRef}
           className="h-full w-full"
-          aria-label={`Live precipitation radar map around ${label}`}
+          aria-label={`Live precipitation radar and atmospheric motion map around ${label}`}
+        />
+
+        <AtmosphericOverlay
+          mapRef={mapRef}
+          grid={gridEnv?.data ?? null}
+          showClouds={showClouds}
+          showWind={showWind}
+          showRainFx={showRainFx}
+          playing={playing}
+          speedMultiplier={SPEEDS[speedIdx].mult}
         />
 
         {/* Intensity Legend */}
-        {showRadar && (
+        {(showRadar || showSatPrecip) && (
           <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-lg border border-white/15 bg-[#030712]/80 px-2.5 py-1.5 backdrop-blur-md">
-            <div
-              className="h-1.5 w-28 rounded-full"
-              style={{ background: activeScheme.legend }}
-            />
+            <div className="h-1.5 w-28 rounded-full" style={{ background: activeScheme.legend }} />
             <div className="mt-1 flex justify-between font-mono text-[9px] text-slate-300">
               <span>Light</span>
               <span>Mod</span>
@@ -529,73 +751,71 @@ function WeatherRadarInner({
           </div>
         )}
 
-        {/* Timeline Controls */}
-        {frames.length > 0 && showRadar && (
-          <div className="absolute bottom-3 left-3 right-3 z-10 glass-panel rounded-xl px-3 py-2 flex flex-wrap sm:flex-nowrap items-center gap-2.5">
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => stepFrame(-1)}
-                aria-label="Previous radar frame"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 hover:border-cyan-400/50"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setPlaying((v) => !v)}
-                aria-label={playing ? "Pause radar animation" : "Play radar animation"}
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-400 text-[#020814] hover:bg-cyan-300"
-              >
-                {playing ? (
-                  <Pause className="h-3.5 w-3.5" aria-hidden="true" />
-                ) : (
-                  <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => stepFrame(1)}
-                aria-label="Next radar frame"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 hover:border-cyan-400/50"
-              >
-                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <input
-              type="range"
-              min={0}
-              max={Math.max(0, frames.length - 1)}
-              value={safeIdx}
-              onChange={(e) => {
-                setPlaying(false);
-                setFrameIdx(Number(e.target.value));
-              }}
-              aria-label="Radar timestamp frame"
-              className="flex-1 min-w-[100px] accent-cyan-400"
-            />
-
-            <div className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
-              <button
-                type="button"
-                onClick={() => setSpeedIdx((i) => (i + 1) % SPEEDS.length)}
-                title="Change playback speed"
-                className="rounded border border-white/15 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-slate-200 hover:border-cyan-400/45"
-              >
-                {SPEEDS[speedIdx].label}
-              </button>
-              <span className="text-cyan-300 whitespace-nowrap">{timeLabel}</span>
-              <span className="rounded bg-cyan-400/15 px-1.5 py-0.5 text-[10px] text-cyan-200 whitespace-nowrap">
-                {relativeLabel}
-              </span>
-            </div>
+        {/* Video Timeline Controls */}
+        <div className="absolute bottom-3 left-3 right-3 z-10 glass-panel rounded-xl px-3 py-2 flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => stepFrame(-1)}
+              aria-label="Previous radar frame"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 hover:border-cyan-400/50"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setPlaying((v) => !v)}
+              aria-label={playing ? "Pause radar animation" : "Play radar animation"}
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-cyan-400 text-[#020814] hover:bg-cyan-300"
+            >
+              {playing ? (
+                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => stepFrame(1)}
+              aria-label="Next radar frame"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] text-slate-200 hover:border-cyan-400/50"
+            >
+              <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
           </div>
-        )}
+
+          <input
+            type="range"
+            min={0}
+            max={Math.max(0, frames.length - 1)}
+            value={safeIdx}
+            onChange={(e) => {
+              setPlaying(false);
+              setFrameIdx(Number(e.target.value));
+            }}
+            aria-label="Radar timestamp frame"
+            className="flex-1 min-w-[100px] accent-cyan-400"
+          />
+
+          <div className="flex items-center gap-2 shrink-0 font-mono text-[11px]">
+            <button
+              type="button"
+              onClick={() => setSpeedIdx((i) => (i + 1) % SPEEDS.length)}
+              title="Change animation playback speed"
+              className="rounded border border-white/15 bg-white/[0.04] px-1.5 py-0.5 text-[10px] text-slate-200 hover:border-cyan-400/45"
+            >
+              {SPEEDS[speedIdx].label}
+            </button>
+            <span className="text-cyan-300 whitespace-nowrap">{timeLabel}</span>
+            <span className="rounded bg-cyan-400/15 px-1.5 py-0.5 text-[10px] text-cyan-200 whitespace-nowrap">
+              {relativeLabel || "Live"}
+            </span>
+          </div>
+        </div>
       </div>
 
       <p className="text-[10px] font-mono text-slate-500">
-        {frames.length} live precipitation radar frames © RainViewer · Base maps © Esri, HERE, Garmin, Earthstar Geographics
+        {frames.length} cross-faded 512px radar frames © RainViewer (over-zoomed past z=7) · Live clouds &amp; wind vectors © Open-Meteo · Sat precip © NASA GIBS IMERG · Base maps © Esri
       </p>
     </div>
   );

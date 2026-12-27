@@ -355,4 +355,15 @@ export interface AtmosphericGrid {
   points: AtmosphericGridPoint[];
 }
 
+export interface SpaceWeatherSummary {
+  kpIndex: number | null;
+  estimatedKp: number | null;
+  geomagneticLevel: string;
+  auroraOutlook: string;
+  solarWindKms: number | null;
+  solarFluxSfu: number | null;
+  updatedAt: string;
+}
+
+
 

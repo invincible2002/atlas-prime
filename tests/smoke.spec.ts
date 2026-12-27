@@ -156,4 +156,20 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     expect(cartoRequests).toEqual([]);
     expect(badZoomRadarRequests).toEqual([]);
   });
+
+  test("satellites center renders NOAA space weather, orbit track, and GPS tab", async ({ page, request }) => {
+    const spaceRes = await request.get("/api/space?group=stations");
+    expect(spaceRes.status()).toBe(200);
+    const spaceJson = await spaceRes.json();
+    expect(spaceJson.spaceWeather?.meta?.source).toContain("NOAA");
+    expect(Array.isArray(spaceJson.orbitTrack?.data)).toBe(true);
+
+    await page.goto("/satellites");
+    await expect(page.getByRole("heading", { name: /Satellites & Space Exploration/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Live Space Weather/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /95-Min Predicted Ground Track/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "GPS Constellation", exact: true })).toBeVisible();
+    await expect(page.getByLabel("Sort satellite catalog")).toBeVisible();
+    await expect(page.getByRole("heading", { name: /Upcoming Space Missions/i })).toBeVisible();
+  });
 });

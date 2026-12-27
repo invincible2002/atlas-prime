@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getIssTelemetry, getSatelliteCatalog, getUpcomingLaunches } from "@/lib/api/space";
+import {
+  getIssOrbitTrack,
+  getIssTelemetry,
+  getSatelliteCatalog,
+  getSpaceWeather,
+  getUpcomingLaunches,
+} from "@/lib/api/space";
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -11,11 +17,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(iss);
   }
 
-  const [iss, catalog, launches] = await Promise.all([
+  const [iss, orbitTrack, spaceWeather, catalog, launches] = await Promise.all([
     getIssTelemetry(),
+    getIssOrbitTrack(),
+    getSpaceWeather(),
     getSatelliteCatalog(group),
     getUpcomingLaunches(10),
   ]);
 
-  return NextResponse.json({ iss, catalog, launches });
+  return NextResponse.json({ iss, orbitTrack, spaceWeather, catalog, launches });
 }

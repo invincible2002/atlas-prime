@@ -1,74 +1,138 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Orbit, Rocket, Search, ShieldAlert } from "lucide-react";
+import {
+  Activity,
+  ExternalLink,
+  Flame,
+  Globe2,
+  Orbit,
+  Radio,
+  Rocket,
+  Search,
+  ShieldAlert,
+  Sparkles,
+  Sun,
+} from "lucide-react";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { WorldMap } from "@/components/maps/WorldMap";
 import { formatCoords, formatRelativeTime } from "@/lib/utilities/format";
 import { cn } from "@/lib/utilities/cn";
-import type { ApiEnvelope, IssTelemetry, SatelliteCatalogEntry, SpaceLaunch } from "@/types";
+import type {
+  ApiEnvelope,
+  IssTelemetry,
+  SatelliteCatalogEntry,
+  SpaceLaunch,
+  SpaceWeatherSummary,
+} from "@/types";
 
 const GROUPS = [
   { id: "stations", label: "Space Stations" },
   { id: "weather", label: "Weather Satellites" },
   { id: "science", label: "Science Missions" },
+  { id: "gps-ops", label: "GPS Constellation" },
   { id: "visual", label: "Brightest Objects" },
 ];
+
+type CatalogSort = "name" | "alt-asc" | "alt-desc" | "inclination";
+
+function orbitRegime(sat: SatelliteCatalogEntry): { label: string; cls: string } {
+  if (sat.eccentricity > 0.25) {
+    return { label: "HEO", cls: "border-purple-400/40 bg-purple-500/15 text-purple-200" };
+  }
+  if (sat.approxAltitudeKm >= 34_000 && sat.approxAltitudeKm <= 37_500) {
+    return { label: "GEO", cls: "border-amber-400/40 bg-amber-500/15 text-amber-200" };
+  }
+  if (sat.approxAltitudeKm >= 2_000) {
+    return { label: "MEO", cls: "border-sky-400/40 bg-sky-500/15 text-sky-200" };
+  }
+  return { label: "LEO", cls: "border-cyan-400/40 bg-cyan-500/15 text-cyan-200" };
+}
+
+function formatCountdown(netIso: string, nowMs: number | null): string {
+  if (!netIso || nowMs === null) return "TBD";
+  const target = Date.parse(netIso);
+  if (!Number.isFinite(target)) return "TBD";
+  const diffSec = Math.round((target - nowMs) / 1000);
+  if (diffSec <= 0) return formatRelativeTime(netIso);
+  const d = Math.floor(diffSec / 86400);
+  const h = Math.floor((diffSec % 86400) / 3600);
+  const m = Math.floor((diffSec % 3600) / 60);
+  const s = diffSec % 60;
+  if (d > 0) return `T−${d}d ${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m`;
+  return `T−${String(h).padStart(2, "0")}h ${String(m).padStart(2, "0")}m ${String(s).padStart(2, "0")}s`;
+}
+
+function kpToneClass(kp: number | null): string {
+  if (kp === null) return "text-slate-400";
+  if (kp >= 6) return "text-rose-300";
+  if (kp >= 5) return "text-orange-300";
+  if (kp >= 4) return "text-amber-300";
+  return "text-emerald-300";
+}
 
 export default function SatellitesPage() {
   const [group, setGroup] = useState("stations");
   const [query, setQuery] = useState("");
-  const [track, setTrack] = useState<Array<[number, number]>>([]);
+  const [sortBy, setSortBy] = useState<CatalogSort>("name");
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const tick = () => setNowMs(Date.now());
+    const init = setTimeout(tick, 0);
+    const id = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(init);
+      clearInterval(id);
+    };
+  }, []);
 
   const { data, isLoading } = useQuery<{
     iss: ApiEnvelope<IssTelemetry | null>;
+    orbitTrack?: ApiEnvelope<Array<Array<[number, number]>>>;
+    spaceWeather?: ApiEnvelope<SpaceWeatherSummary | null>;
     catalog: ApiEnvelope<SatelliteCatalogEntry[]>;
     launches: ApiEnvelope<SpaceLaunch[]>;
   }>({
     queryKey: ["space-bundle", group],
-    queryFn: async () => {
-      const res = await fetch(`/api/space?group=${encodeURIComponent(group)}`);
-      const json = await res.json();
-      const iss = json?.iss?.data as IssTelemetry | null;
-      if (iss) {
-        setTrack((prev) => {
-          const next: Array<[number, number]> = [...prev, [iss.longitude, iss.latitude]];
-          return next.slice(-24);
-        });
-      }
-      return json;
-    },
+    queryFn: async () => (await fetch(`/api/space?group=${encodeURIComponent(group)}`)).json(),
     refetchInterval: 20_000,
   });
 
   const iss = data?.iss.data ?? null;
+  const orbitSegments = data?.orbitTrack?.data ?? [];
+  const spaceWeather = data?.spaceWeather?.data ?? null;
   const catalog = useMemo(() => data?.catalog.data ?? [], [data]);
   const launches = data?.launches.data ?? [];
 
-  const filteredCatalog = useMemo(
-    () =>
-      catalog.filter(
-        (s) =>
-          s.name.toLowerCase().includes(query.toLowerCase()) ||
-          String(s.noradId).includes(query)
-      ),
-    [catalog, query]
-  );
+  const filteredCatalog = useMemo(() => {
+    const q = query.toLowerCase();
+    const list = catalog.filter(
+      (s) => s.name.toLowerCase().includes(q) || String(s.noradId).includes(q)
+    );
+    return [...list].sort((a, b) => {
+      if (sortBy === "alt-asc") return a.approxAltitudeKm - b.approxAltitudeKm;
+      if (sortBy === "alt-desc") return b.approxAltitudeKm - a.approxAltitudeKm;
+      if (sortBy === "inclination") return b.inclinationDeg - a.inclinationDeg;
+      return a.name.localeCompare(b.name);
+    });
+  }, [catalog, query, sortBy]);
 
   return (
     <div className="mx-auto max-w-[1440px] px-4 py-8 sm:px-6 lg:px-8 space-y-6">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <p className="font-mono text-[11px] uppercase tracking-[0.24em] text-cyan-400">
-            Orbital & Space Domain
+            Orbital &amp; Space Domain
           </p>
           <h1 className="mt-1 text-3xl font-bold text-white tracking-tight flex items-center gap-2.5">
             <Orbit className="h-7 w-7 text-cyan-400" aria-hidden="true" />
-            Satellites & Space Exploration
+            Satellites &amp; Space Exploration
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Live civil orbital position tracking, CelesTrak GP ephemeris catalogs, and upcoming public launch schedules.
+            Live ISS telemetry with 95-minute predicted ground track, NOAA solar weather, CelesTrak GP catalogs, and launch countdowns.
           </p>
         </div>
         <ProvenanceBadge status={data?.iss.meta.status ?? "SAMPLE"} source="Civil Open Telemetry" />
@@ -78,22 +142,109 @@ export default function SatellitesPage() {
       <div className="rounded-xl border border-sky-400/25 bg-sky-500/[0.06] px-4 py-3 flex items-start gap-2.5 text-xs text-sky-200/90">
         <ShieldAlert className="h-4 w-4 shrink-0 text-sky-400 mt-0.5" aria-hidden="true" />
         <p>
-          Public Data Notice: All orbital entries come exclusively from open civil catalogs (WhereTheISS, CelesTrak GP JSON, and Launch Library 2). ATLAS PRIME does not access or claim access to classified imagery or defense tracking networks.
+          Public Data Notice: All orbital entries and solar metrics come exclusively from open civil catalogs (WhereTheISS, NOAA SWPC, CelesTrak GP JSON, and Launch Library 2). ATLAS PRIME does not access or claim access to classified imagery or defense tracking networks.
         </p>
       </div>
 
+      {/* Live NOAA SWPC Space Weather Strip */}
+      <section aria-label="Live space weather telemetry" className="space-y-2.5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-mono uppercase tracking-[0.2em] text-cyan-400 inline-flex items-center gap-1.5">
+            <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+            Live Space Weather
+          </h2>
+          <ProvenanceBadge
+            status={data?.spaceWeather?.meta.status ?? "SAMPLE"}
+            source="NOAA SWPC"
+          />
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="glass-panel rounded-2xl p-4">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>Planetary Kp Index</span>
+              <Activity className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+            </div>
+            <p className={cn("mt-1.5 font-mono text-2xl font-bold", kpToneClass(spaceWeather?.estimatedKp ?? spaceWeather?.kpIndex ?? null))}>
+              {spaceWeather?.estimatedKp !== null && spaceWeather?.estimatedKp !== undefined
+                ? spaceWeather.estimatedKp.toFixed(2)
+                : spaceWeather?.kpIndex ?? "—"}
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-slate-400">
+              {spaceWeather?.geomagneticLevel ?? "Loading NOAA telemetry…"}
+            </p>
+          </div>
+
+          <div className="glass-panel rounded-2xl p-4">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>Solar Wind Speed</span>
+              <Flame className="h-4 w-4 text-orange-400" aria-hidden="true" />
+            </div>
+            <p className="mt-1.5 font-mono text-2xl font-bold text-white">
+              {spaceWeather?.solarWindKms !== null && spaceWeather?.solarWindKms !== undefined
+                ? `${Math.round(spaceWeather.solarWindKms)} km/s`
+                : "—"}
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-slate-400">Proton bulk flow</p>
+          </div>
+
+          <div className="glass-panel rounded-2xl p-4">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>10.7cm Solar Flux</span>
+              <Radio className="h-4 w-4 text-sky-400" aria-hidden="true" />
+            </div>
+            <p className="mt-1.5 font-mono text-2xl font-bold text-cyan-300">
+              {spaceWeather?.solarFluxSfu !== null && spaceWeather?.solarFluxSfu !== undefined
+                ? `${Math.round(spaceWeather.solarFluxSfu)} sfu`
+                : "—"}
+            </p>
+            <p className="mt-1 font-mono text-[11px] text-slate-400">F10.7 radio index</p>
+          </div>
+
+          <div className="glass-panel rounded-2xl p-4">
+            <div className="flex items-center justify-between text-xs text-slate-400">
+              <span>Aurora Outlook</span>
+              <Sparkles className="h-4 w-4 text-indigo-400" aria-hidden="true" />
+            </div>
+            <p className="mt-1.5 text-sm font-semibold text-white">
+              {spaceWeather?.auroraOutlook ?? "Awaiting Kp reading"}
+            </p>
+            <p className="mt-1 font-mono text-[10px] text-slate-500">
+              {spaceWeather?.updatedAt ? `NOAA ${spaceWeather.updatedAt.slice(11, 16)} UTC` : "Updated every ~2m"}
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* ISS Live Map & Telemetry */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-8 glass-panel rounded-2xl p-4">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-semibold text-white">Live ISS Ground Position</h2>
-            <ProvenanceBadge status={data?.iss.meta.status ?? "SAMPLE"} source="WhereTheISS" />
+        <div className="lg:col-span-8 glass-panel rounded-2xl p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-white">
+                ISS Live Position &amp; 95-Min Predicted Ground Track
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                Antimeridian-split sinusoidal ephemeris arc from WhereTheISS.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              {iss && (
+                <Link
+                  href={`/globe?lat=${iss.latitude.toFixed(4)}&lng=${iss.longitude.toFixed(4)}&name=${encodeURIComponent("ISS (Zarya)")}`}
+                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-2.5 py-1 text-[11px] text-cyan-200 hover:bg-cyan-500/20"
+                >
+                  <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  3D Globe
+                </Link>
+              )}
+              <ProvenanceBadge status={data?.iss.meta.status ?? "SAMPLE"} source="WhereTheISS" />
+            </div>
           </div>
           <WorldMap
             center={iss ? [iss.longitude, iss.latitude] : [0, 20]}
-            zoom={2.0}
-            height="340px"
-            showOrbitTrack={track}
+            zoom={1.85}
+            height="360px"
+            routeSegments={orbitSegments}
             markers={
               iss
                 ? [
@@ -141,6 +292,10 @@ export default function SatellitesPage() {
                     {Math.round(iss.footprintKm).toLocaleString()} km · {iss.visibility}
                   </dd>
                 </div>
+                <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 col-span-2 flex items-center justify-between">
+                  <dt className="text-slate-500">Sub-Solar Point</dt>
+                  <dd className="text-amber-300">{formatCoords(iss.solarLat, iss.solarLon)}</dd>
+                </div>
               </dl>
             ) : (
               <p className="mt-4 text-xs text-slate-400">
@@ -159,18 +314,21 @@ export default function SatellitesPage() {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-white">Public Orbital Catalog</h2>
-            <p className="text-xs text-slate-400">Derived Keplerian altitude & period from CelesTrak GP JSON elements</p>
+            <p className="text-xs text-slate-400">
+              Keplerian altitude, orbital period, and LEO/MEO/GEO regime classification from CelesTrak GP JSON.
+            </p>
           </div>
           <ProvenanceBadge status={data?.catalog.meta.status ?? "SAMPLE"} source="CelesTrak GP" />
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 justify-between">
+        <div className="flex flex-col xl:flex-row gap-3 justify-between">
           <div className="flex flex-wrap gap-1.5">
             {GROUPS.map((g) => (
               <button
                 key={g.id}
                 type="button"
                 onClick={() => setGroup(g.id)}
+                aria-pressed={group === g.id}
                 className={cn(
                   "rounded-lg border px-3 py-1.5 text-xs font-medium transition",
                   group === g.id
@@ -182,17 +340,31 @@ export default function SatellitesPage() {
               </button>
             ))}
           </div>
-          <div className="relative max-w-xs w-full">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
-            <label htmlFor="sat-search" className="visually-hidden">Search satellites</label>
-            <input
-              id="sat-search"
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name or NORAD ID…"
-              className="w-full rounded-lg border border-white/12 bg-black/40 pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400"
-            />
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as CatalogSort)}
+              aria-label="Sort satellite catalog"
+              className="rounded-lg border border-white/12 bg-[#050c1a] px-2.5 py-2 text-xs text-white focus:border-cyan-400"
+            >
+              <option value="name">Sort: Name (A–Z)</option>
+              <option value="alt-asc">Sort: Lowest Altitude</option>
+              <option value="alt-desc">Sort: Highest Altitude</option>
+              <option value="inclination">Sort: Inclination</option>
+            </select>
+            <div className="relative max-w-xs w-full sm:w-56">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-500" aria-hidden="true" />
+              <label htmlFor="sat-search" className="visually-hidden">Search satellites</label>
+              <input
+                id="sat-search"
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search name or NORAD ID…"
+                className="w-full rounded-lg border border-white/12 bg-black/40 pl-9 pr-3 py-2 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400"
+              />
+            </div>
           </div>
         </div>
 
@@ -202,6 +374,7 @@ export default function SatellitesPage() {
               <thead>
                 <tr className="border-b border-white/[0.08] font-mono uppercase tracking-wider text-slate-400">
                   <th scope="col" className="px-3 py-2.5">Object</th>
+                  <th scope="col" className="px-3 py-2.5">Regime</th>
                   <th scope="col" className="px-3 py-2.5">NORAD ID</th>
                   <th scope="col" className="px-3 py-2.5 text-right">Est. Altitude</th>
                   <th scope="col" className="px-3 py-2.5 text-right">Inclination</th>
@@ -210,16 +383,24 @@ export default function SatellitesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.05] font-mono">
-                {filteredCatalog.map((s) => (
-                  <tr key={s.noradId} className="hover:bg-cyan-400/[0.04]">
-                    <th scope="row" className="px-3 py-2.5 font-sans font-medium text-white">{s.name}</th>
-                    <td className="px-3 py-2.5 text-cyan-300">{s.noradId}</td>
-                    <td className="px-3 py-2.5 text-right text-slate-200">{s.approxAltitudeKm.toLocaleString()} km</td>
-                    <td className="px-3 py-2.5 text-right text-slate-300">{s.inclinationDeg}°</td>
-                    <td className="px-3 py-2.5 text-right text-slate-300">{s.periodMinutes} min</td>
-                    <td className="px-3 py-2.5 text-right text-slate-500">{s.epoch.slice(0, 10)}</td>
-                  </tr>
-                ))}
+                {filteredCatalog.map((s) => {
+                  const regime = orbitRegime(s);
+                  return (
+                    <tr key={s.noradId} className="hover:bg-cyan-400/[0.04]">
+                      <th scope="row" className="px-3 py-2.5 font-sans font-medium text-white">{s.name}</th>
+                      <td className="px-3 py-2.5">
+                        <span className={cn("rounded border px-1.5 py-0.5 text-[10px]", regime.cls)}>
+                          {regime.label}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2.5 text-cyan-300">{s.noradId}</td>
+                      <td className="px-3 py-2.5 text-right text-slate-200">{s.approxAltitudeKm.toLocaleString()} km</td>
+                      <td className="px-3 py-2.5 text-right text-slate-300">{s.inclinationDeg}°</td>
+                      <td className="px-3 py-2.5 text-right text-slate-300">{s.periodMinutes} min</td>
+                      <td className="px-3 py-2.5 text-right text-slate-500">{s.epoch.slice(0, 10)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -244,17 +425,29 @@ export default function SatellitesPage() {
             {launches.map((l) => (
               <div key={l.id} className="glass-panel rounded-2xl p-5 flex flex-col justify-between gap-3">
                 <div>
-                  <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-wider">
-                    <span className="text-cyan-300">{l.status}</span>
-                    <span className="text-slate-400">{l.net ? formatRelativeTime(l.net) : "TBD"}</span>
+                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider">
+                    <span className="text-cyan-300 truncate">{l.status}</span>
+                    <span className="rounded border border-cyan-400/25 bg-cyan-500/10 px-1.5 py-0.5 text-cyan-200 tabular-nums shrink-0">
+                      {formatCountdown(l.net, nowMs)}
+                    </span>
                   </div>
                   <h3 className="mt-2 text-sm font-semibold text-white">{l.name}</h3>
                   <p className="mt-1 text-xs text-sky-300/80">{l.provider} · {l.rocket}</p>
                   <p className="mt-2 text-xs text-slate-400 line-clamp-3">{l.missionDescription}</p>
                 </div>
-                <p className="text-[11px] font-mono text-slate-500 border-t border-white/[0.06] pt-2.5">
-                  {l.locationName}
-                </p>
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500 border-t border-white/[0.06] pt-2.5">
+                  <span className="truncate">{l.locationName}</span>
+                  {l.url && (
+                    <a
+                      href={l.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200 shrink-0"
+                    >
+                      Details <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </a>
+                  )}
+                </div>
               </div>
             ))}
           </div>

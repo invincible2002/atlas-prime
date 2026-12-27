@@ -4,6 +4,7 @@ import type { ApiEnvelope, CountryIndicators, CountrySummary, HistoricalPoint } 
 interface MledozeCountryRaw {
   cca2?: string;
   cca3?: string;
+  ccn3?: string;
   name?: { common?: string; official?: string };
   capital?: string[];
   region?: string;
@@ -42,6 +43,7 @@ function normalizeMledozeCountry(
   return {
     cca2,
     cca3,
+    ccn3: typeof raw.ccn3 === "string" && raw.ccn3.trim() ? raw.ccn3.trim().padStart(3, "0") : undefined,
     name: raw.name.common,
     officialName: raw.name.official ?? raw.name.common,
     capital: raw.capital?.[0] ?? "N/A",
@@ -64,7 +66,7 @@ function normalizeMledozeCountry(
 }
 
 export async function getAllCountries(): Promise<ApiEnvelope<CountrySummary[]>> {
-  const cacheKey = "countries:all:v2";
+  const cacheKey = "countries:all:v3";
   const cached = getCached<ApiEnvelope<CountrySummary[]>>(cacheKey);
   if (cached) return cached;
 

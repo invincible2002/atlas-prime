@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Menu, X, Bot, User } from "lucide-react";
 import { AtlasLogo } from "@/components/ui/AtlasLogo";
 import { CommandPalette } from "@/components/layout/CommandPalette";
+import { AlertCenter } from "@/components/layout/AlertCenter";
 import { cn } from "@/lib/utilities/cn";
 
 const NAV_ITEMS = [
@@ -60,6 +61,7 @@ export function SiteHeader() {
 
         <div className="hidden md:flex items-center gap-2.5">
           <CommandPalette />
+          <AlertCenter />
           <Link
             href="/assistant"
             className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/20"
@@ -76,16 +78,21 @@ export function SiteHeader() {
           </Link>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          aria-controls="mobile-nav"
-          aria-label={open ? "Close menu" : "Open menu"}
-          className="inline-flex xl:hidden items-center justify-center rounded-lg border border-white/15 p-2 text-slate-200 hover:bg-white/10"
-        >
-          {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
-        </button>
+        <div className="flex items-center gap-2 xl:hidden">
+          <div className="md:hidden">
+            <AlertCenter />
+          </div>
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-controls="mobile-nav"
+            aria-label={open ? "Close menu" : "Open menu"}
+            className="inline-flex items-center justify-center rounded-lg border border-white/15 p-2 text-slate-200 hover:bg-white/10"
+          >
+            {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+          </button>
+        </div>
       </div>
 
       {open && (

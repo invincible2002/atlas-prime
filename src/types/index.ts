@@ -36,6 +36,7 @@ export interface GlobeArc {
 export interface CountrySummary {
   cca2: string;
   cca3: string;
+  ccn3?: string;
   name: string;
   officialName: string;
   capital: string;
@@ -365,5 +366,14 @@ export interface SpaceWeatherSummary {
   updatedAt: string;
 }
 
-
-
+export interface GlobalAlert {
+  id: string;
+  domain: "seismic" | "air-quality" | "space" | "event";
+  severity: "critical" | "warning" | "advisory";
+  title: string;
+  detail: string;
+  metricLabel: string;
+  href: string;
+  timestamp: string;
+  source: string;
+}

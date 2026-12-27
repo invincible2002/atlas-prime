@@ -15,7 +15,7 @@ import {
   Search,
   ShieldCheck,
 } from "lucide-react";
-import { WorldMap } from "@/components/maps/WorldMap";
+import { WorldMap, type ChoroplethConfig, type ChoroplethEntry } from "@/components/maps/WorldMap";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { csvEscape, formatCompactNumber, formatNumber } from "@/lib/utilities/format";
 import { fetchSyncedCountries, getLocalSavedCountries } from "@/lib/supabase/sync";
@@ -25,9 +25,82 @@ import type { ApiEnvelope, CountrySummary } from "@/types";
 const REGIONS = ["All", "Africa", "Americas", "Asia", "Europe", "Oceania", "Antarctic"];
 
 type SortKey = "population" | "area" | "density" | "name";
+type MapMode = "pins" | "population" | "density" | "area" | "region";
+
+const MAP_MODES: Array<{ id: MapMode; label: string }> = [
+  { id: "population", label: "Population" },
+  { id: "density", label: "Density" },
+  { id: "area", label: "Area" },
+  { id: "region", label: "Region" },
+  { id: "pins", label: "Pins" },
+];
+
+const REGION_COLORS: Record<string, string> = {
+  Africa: "#f59e0b",
+  Americas: "#3b82f6",
+  Asia: "#06b6d4",
+  Europe: "#10b981",
+  Oceania: "#a855f7",
+  Antarctic: "#94a3b8",
+};
+
+const CHOROPLETH_LEGENDS: Record<Exclude<MapMode, "pins">, Array<{ color: string; label: string }>> = {
+  population: [
+    { color: "#0f2a47", label: "< 1M" },
+    { color: "#124b73", label: "1M–10M" },
+    { color: "#0e7490", label: "10M–50M" },
+    { color: "#06b6d4", label: "50M–150M" },
+    { color: "#38bdf8", label: "150M–500M" },
+    { color: "#a5f3fc", label: "500M+" },
+  ],
+  density: [
+    { color: "#0f293a", label: "< 15/km²" },
+    { color: "#134e4a", label: "15–50" },
+    { color: "#0d9488", label: "50–150" },
+    { color: "#f59e0b", label: "150–400" },
+    { color: "#f97316", label: "400–1k" },
+    { color: "#f43f5e", label: "1k+" },
+  ],
+  area: [
+    { color: "#1e1b4b", label: "< 25k km²" },
+    { color: "#312e81", label: "25k–150k" },
+    { color: "#4338ca", label: "150k–500k" },
+    { color: "#6366f1", label: "500k–2M" },
+    { color: "#818cf8", label: "2M–7M" },
+    { color: "#c7d2fe", label: "7M+" },
+  ],
+  region: Object.entries(REGION_COLORS).map(([label, color]) => ({ color, label })),
+};
 
 function getDensity(c: CountrySummary): number {
   return c.area > 0 ? c.population / c.area : 0;
+}
+
+function getPopulationColor(pop: number): string {
+  if (pop >= 500_000_000) return "#a5f3fc";
+  if (pop >= 150_000_000) return "#38bdf8";
+  if (pop >= 50_000_000) return "#06b6d4";
+  if (pop >= 10_000_000) return "#0e7490";
+  if (pop >= 1_000_000) return "#124b73";
+  return "#0f2a47";
+}
+
+function getDensityColor(density: number): string {
+  if (density >= 1000) return "#f43f5e";
+  if (density >= 400) return "#f97316";
+  if (density >= 150) return "#f59e0b";
+  if (density >= 50) return "#0d9488";
+  if (density >= 15) return "#134e4a";
+  return "#0f293a";
+}
+
+function getAreaColor(area: number): string {
+  if (area >= 7_000_000) return "#c7d2fe";
+  if (area >= 2_000_000) return "#818cf8";
+  if (area >= 500_000) return "#6366f1";
+  if (area >= 150_000) return "#4338ca";
+  if (area >= 25_000) return "#312e81";
+  return "#1e1b4b";
 }
 
 export default function CountriesPage() {
@@ -38,6 +111,7 @@ export default function CountriesPage() {
   const [savedCodes, setSavedCodes] = useState<string[]>(() => getLocalSavedCountries());
   const [sortKey, setSortKey] = useState<SortKey>("population");
   const [sortDesc, setSortDesc] = useState(true);
+  const [mapMode, setMapMode] = useState<MapMode>("population");
   const [focusedCountry, setFocusedCountry] = useState<CountrySummary | null>(null);
 
   useEffect(() => {
@@ -95,16 +169,60 @@ export default function CountriesPage() {
 
   const mapMarkers = useMemo(
     () =>
-      filtered.slice(0, 65).map((c) => ({
-        id: c.cca3,
-        lat: c.latlng[0],
-        lng: c.latlng[1],
-        label: c.name,
-        sublabel: `${c.capital} · Pop ${formatCompactNumber(c.population)}`,
-        color: savedCodes.includes(c.cca3) ? "#f59e0b" : "#22d3ee",
-      })),
-    [filtered, savedCodes]
+      mapMode === "pins"
+        ? filtered.slice(0, 65).map((c) => ({
+            id: c.cca3,
+            lat: c.latlng[0],
+            lng: c.latlng[1],
+            label: c.name,
+            sublabel: `${c.capital} · Pop ${formatCompactNumber(c.population)}`,
+            color: savedCodes.includes(c.cca3) ? "#f59e0b" : "#22d3ee",
+          }))
+        : [],
+    [filtered, savedCodes, mapMode]
   );
+
+  const choropleth = useMemo<ChoroplethConfig>(() => {
+    if (mapMode === "pins") {
+      return { mode: "none", valuesByCcn3: {} };
+    }
+    const valuesByCcn3: Record<string, ChoroplethEntry> = {};
+    for (const c of filtered) {
+      if (!c.ccn3) continue;
+      const key = c.ccn3.padStart(3, "0");
+      if (mapMode === "population") {
+        valuesByCcn3[key] = {
+          color: getPopulationColor(c.population),
+          valueLabel: `Pop: ${formatCompactNumber(c.population, 2)}`,
+          name: c.name,
+          cca3: c.cca3,
+        };
+      } else if (mapMode === "density") {
+        const d = getDensity(c);
+        valuesByCcn3[key] = {
+          color: getDensityColor(d),
+          valueLabel: `Density: ${d.toFixed(1)}/km²`,
+          name: c.name,
+          cca3: c.cca3,
+        };
+      } else if (mapMode === "area") {
+        valuesByCcn3[key] = {
+          color: getAreaColor(c.area),
+          valueLabel: `Area: ${formatCompactNumber(c.area, 2)} km²`,
+          name: c.name,
+          cca3: c.cca3,
+        };
+      } else {
+        valuesByCcn3[key] = {
+          color: REGION_COLORS[c.region] ?? "#64748b",
+          valueLabel: `${c.region}${c.subregion ? ` · ${c.subregion}` : ""}`,
+          name: c.name,
+          cca3: c.cca3,
+        };
+      }
+    }
+    return { mode: mapMode, valuesByCcn3 };
+  }, [filtered, mapMode]);
 
   const toggleSort = (key: SortKey) => {
     if (sortKey === key) setSortDesc((v) => !v);
@@ -194,24 +312,75 @@ export default function CountriesPage() {
         </div>
       </div>
 
-      {/* Interactive World Map */}
-      <div className="glass-panel rounded-2xl p-4 space-y-2.5">
+      {/* Interactive World Choropleth / Pin Map */}
+      <div className="glass-panel rounded-2xl p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            className="flex flex-wrap items-center gap-1.5"
+            role="group"
+            aria-label="Map color mode"
+          >
+            {MAP_MODES.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setMapMode(m.id)}
+                aria-pressed={mapMode === m.id}
+                className={cn(
+                  "rounded-lg border px-2.5 py-1 text-[11px] font-mono uppercase tracking-wider transition",
+                  mapMode === m.id
+                    ? "border-cyan-400/60 bg-cyan-400/18 text-cyan-200"
+                    : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+                )}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+
+          {mapMode !== "pins" && (
+            <div
+              className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-slate-300"
+              aria-label={`${mapMode} legend`}
+            >
+              {CHOROPLETH_LEGENDS[mapMode].map((item) => (
+                <span key={item.label} className="inline-flex items-center gap-1">
+                  <span
+                    className="h-2.5 w-3.5 rounded-[2px] border border-white/15"
+                    style={{ backgroundColor: item.color }}
+                    aria-hidden="true"
+                  />
+                  <span>{item.label}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+
         <WorldMap
           markers={mapMarkers}
-          height="340px"
+          choropleth={choropleth}
+          height="350px"
           onSelectMarker={(m) => {
             const hit = filtered.find((c) => c.cca3 === m.id) ?? null;
+            setFocusedCountry(hit);
+          }}
+          onSelectCountry={(cca3) => {
+            const hit = filtered.find((c) => c.cca3 === cca3) ?? env?.data.find((c) => c.cca3 === cca3) ?? null;
             setFocusedCountry(hit);
           }}
         />
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
           <span className="text-slate-500">
-            Showing top {Math.min(65, filtered.length)} filtered country markers (amber = saved) · Click a pin to inspect
+            {mapMode === "pins"
+              ? `Showing top ${Math.min(65, filtered.length)} filtered country markers (amber = saved) · Click a pin to inspect`
+              : `World choropleth shaded by ${mapMode} (${Object.keys(choropleth.valuesByCcn3).length} matched polygons) · Hover or click any nation`}
           </span>
           {focusedCountry && (
-            <div className="flex items-center gap-3 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-3 py-1 text-cyan-100">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-cyan-400/35 bg-cyan-500/10 px-3 py-1 text-cyan-100">
               <span>
-                {focusedCountry.name} ({focusedCountry.capital}) · Pop {formatCompactNumber(focusedCountry.population)}
+                {focusedCountry.name} ({focusedCountry.capital}) · Pop {formatCompactNumber(focusedCountry.population)} ·{" "}
+                {getDensity(focusedCountry).toFixed(1)}/km²
               </span>
               <Link
                 href={`/countries/${focusedCountry.cca3}`}

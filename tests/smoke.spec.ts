@@ -243,4 +243,50 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(dialog.getByText("Seismic Activity (USGS)")).toBeVisible();
     await page.keyboard.press("Escape");
   });
+
+  test("global alert center API and header drawer work end-to-end", async ({ page, request }) => {
+    const res = await request.get("/api/alerts");
+    expect(res.status()).toBe(200);
+    const json = await res.json();
+    expect(Array.isArray(json.data)).toBe(true);
+    expect(typeof json.meta?.source).toBe("string");
+
+    await page.goto("/about");
+    const bell = page.getByRole("button", { name: /Global Alert Center/i });
+    await expect(bell).toBeVisible();
+    await bell.click();
+    const drawer = page.getByRole("dialog", { name: /Global Alert Center/i });
+    await expect(drawer).toBeVisible();
+    await expect(drawer.getByRole("button", { name: /All \(/i })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(drawer).toBeHidden();
+  });
+
+  test("countries choropleth toggles update mode and legend", async ({ page }) => {
+    await page.goto("/countries");
+    const modeGroup = page.getByRole("group", { name: /Map color mode/i });
+    await expect(modeGroup.getByRole("button", { name: "Population", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await modeGroup.getByRole("button", { name: "Density", exact: true }).click();
+    await expect(modeGroup.getByRole("button", { name: "Density", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    );
+    await expect(page.getByLabel("density legend")).toContainText("150–400");
+    await modeGroup.getByRole("button", { name: "Region", exact: true }).click();
+    await expect(page.getByLabel("region legend")).toContainText("Asia");
+    await modeGroup.getByRole("button", { name: "Pins", exact: true }).click();
+    await expect(page.getByText(/country markers/i)).toBeVisible();
+  });
+
+  test("globe precision inspector renders inline live weather and AQI strip", async ({ page }) => {
+    await page.goto("/globe?lat=16.519&lng=80.623&name=Vijayawada");
+    await expect(page.getByText(/Live Weather & AQI/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/16\.519000°, 80\.623000°/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Compare", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Copy Coords/i })).toBeVisible();
+  });
 });
+

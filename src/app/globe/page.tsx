@@ -12,10 +12,12 @@ import {
   Cloud,
   CloudSun,
   Copy,
+  Droplets,
   ExternalLink,
   Flame,
   Globe2,
   Layers,
+  Loader2,
   Map as MapIcon,
   MapPin,
   Network,
@@ -24,6 +26,7 @@ import {
   Play,
   Search,
   Sparkles,
+  Wind,
   X,
   AlertCircle,
 } from "lucide-react";
@@ -33,6 +36,7 @@ import { LocationSearchBox } from "@/components/search/LocationSearchBox";
 import { GLOBE_ARCS, GLOBE_HUBS } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { formatCoords, formatRelativeTime } from "@/lib/utilities/format";
+import { bearingToCompass } from "@/lib/utilities/geo";
 import { cn } from "@/lib/utilities/cn";
 import type {
   ApiEnvelope,
@@ -41,6 +45,7 @@ import type {
   IssTelemetry,
   LocationResult,
   NaturalEvent,
+  WeatherSnapshot,
 } from "@/types";
 
 function GlobeExplorerInner() {
@@ -121,9 +126,29 @@ function GlobeExplorerInner() {
     enabled: showQuakes,
   });
 
+  const {
+    data: locationWeatherEnv,
+    isLoading: locationWeatherLoading,
+    isFetching: locationWeatherFetching,
+  } = useQuery<ApiEnvelope<WeatherSnapshot | null>>({
+    queryKey: [
+      "globe-location-weather",
+      focusLocation ? focusLocation.lat.toFixed(3) : null,
+      focusLocation ? focusLocation.lng.toFixed(3) : null,
+    ],
+    enabled: focusLocation !== null,
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      if (!focusLocation) throw new Error("No focus location");
+      const url = `/api/weather?lat=${focusLocation.lat}&lng=${focusLocation.lng}&name=${encodeURIComponent(focusLocation.name)}&country=${encodeURIComponent(focusLocation.country ?? "")}`;
+      return (await fetch(url)).json();
+    },
+  });
+
   const iss = issEnvelope?.data ?? null;
   const events = eventsEnvelope?.data ?? [];
   const quakes = quakesEnvelope?.data ?? [];
+  const locationWeather = locationWeatherEnv?.data ?? null;
   const filteredHubs = GLOBE_HUBS.filter(
     (h) =>
       h.name.toLowerCase().includes(hubFilter.toLowerCase()) ||
@@ -535,6 +560,77 @@ function GlobeExplorerInner() {
                 </dd>
               </div>
             </dl>
+
+            {/* Inline Live Weather & AQI Telemetry Strip */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#02060f]/75 px-3 py-2.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-mono text-[9px] uppercase tracking-[0.18em] text-cyan-300">
+                  <CloudSun className="h-3 w-3" aria-hidden="true" />
+                  Live Weather &amp; AQI
+                </span>
+                {locationWeatherLoading || locationWeatherFetching ? (
+                  <span className="inline-flex items-center gap-1 font-mono text-[9px] text-slate-400">
+                    <Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden="true" />
+                    Syncing…
+                  </span>
+                ) : (
+                  <ProvenanceBadge status={locationWeather ? "LIVE" : "UNAVAILABLE"} />
+                )}
+              </div>
+              {locationWeather ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-200">
+                    <span className="font-mono font-bold text-white text-sm">
+                      {locationWeather.current.temperatureC.toFixed(1)}°C
+                    </span>
+                    <span className="text-slate-300">{locationWeather.current.condition}</span>
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-300">
+                      <Wind className="h-3 w-3 text-sky-300" aria-hidden="true" />
+                      {locationWeather.current.windSpeedKmh.toFixed(0)} km/h{" "}
+                      {bearingToCompass(locationWeather.current.windDirectionDeg)}
+                    </span>
+                    <span className="inline-flex items-center gap-1 font-mono text-[10px] text-slate-300">
+                      <Droplets className="h-3 w-3 text-cyan-300" aria-hidden="true" />
+                      {locationWeather.current.humidityPct}%
+                    </span>
+                  </div>
+                  {(() => {
+                    const aqi = locationWeather.airQuality?.usAqi;
+                    const cat = locationWeather.airQuality?.category ?? "Unavailable";
+                    const aqiStyle =
+                      aqi === null || aqi === undefined
+                        ? "border-white/15 bg-white/5 text-slate-400"
+                        : aqi > 200
+                          ? "border-rose-400/50 bg-rose-500/20 text-rose-200"
+                          : aqi > 150
+                            ? "border-orange-400/50 bg-orange-500/20 text-orange-200"
+                            : aqi > 100
+                              ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                              : aqi > 50
+                                ? "border-sky-400/45 bg-sky-500/15 text-sky-200"
+                                : "border-emerald-400/45 bg-emerald-500/15 text-emerald-200";
+                    return (
+                      <span
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10px]",
+                          aqiStyle
+                        )}
+                      >
+                        {aqi !== null && aqi !== undefined ? `AQI ${aqi} · ${cat}` : "AQI N/A"}
+                      </span>
+                    );
+                  })()}
+                </div>
+              ) : locationWeatherLoading ? (
+                <p className="text-[11px] text-slate-400">
+                  Fetching Open-Meteo conditions for these coordinates…
+                </p>
+              ) : (
+                <p className="text-[11px] text-slate-400">
+                  Live weather telemetry unavailable for this coordinate.
+                </p>
+              )}
+            </div>
 
             {focusLocation.postOfficeMeta && (
               <p className="text-[11px] font-mono text-indigo-200/90">

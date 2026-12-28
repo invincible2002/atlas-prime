@@ -325,11 +325,25 @@ export const DATA_SOURCES = [
     freshness: "Near Real-Time",
   },
   {
-    name: "Esri World Imagery & Dark Gray Canvas",
-    domain: "Satellite & Dark Base Maps",
+    name: "Esri World Imagery, Transportation & Street Map",
+    domain: "Satellite, Roads & Street Base Maps",
     url: "https://www.esri.com",
     authRequired: false,
-    freshness: "Public Basemap Tiles",
+    freshness: "Rolling Updates (v11.3 / v11.5)",
+  },
+  {
+    name: "OpenFreeMap Vector Planet (Weekly OSM)",
+    domain: "2026 Vector Countries-to-Streets Maps",
+    url: "https://openfreemap.org",
+    authRequired: false,
+    freshness: "Weekly Planet Snapshots",
+  },
+  {
+    name: "Natural Earth 1:50m (world-atlas)",
+    domain: "High-Detail Country Borders (241 Territories)",
+    url: "https://www.naturalearthdata.com",
+    authRequired: false,
+    freshness: "Open Public Vector Borders",
   },
   {
     name: "OpenStreetMap Nominatim, Photon & India Post",

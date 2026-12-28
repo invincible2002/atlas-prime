@@ -11,6 +11,7 @@ import {
   CloudRain,
   Globe2,
   Layers,
+  Map as MapIcon,
   MapPin,
   Pause,
   Play,
@@ -21,6 +22,7 @@ import {
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { AtmosphericOverlay } from "@/components/maps/AtmosphericOverlay";
+import { MAP_ATTRIBUTIONS, MAP_TILE_SOURCES } from "@/lib/maps/config";
 import { cn } from "@/lib/utilities/cn";
 import type { ApiEnvelope, AtmosphericGrid, GlobalHubWeather, RadarMeta } from "@/types";
 
@@ -38,7 +40,7 @@ interface WeatherRadarMapProps {
 }
 
 type RadarScheme = 2 | 4 | 6;
-type BaseStyle = "dark" | "satellite";
+type BaseStyle = "dark" | "streets" | "satellite";
 type SpeedPreset = { label: string; ms: number; mult: number };
 
 const SCHEMES: Array<{ id: RadarScheme; label: string; legend: string }> = [
@@ -181,35 +183,39 @@ function WeatherRadarInner({
         sources: {
           "base-dark": {
             type: "raster",
-            tiles: [
-              "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-            ],
+            tiles: [MAP_TILE_SOURCES.esriDarkBase],
             tileSize: 256,
             maxzoom: 16,
           },
           "dark-labels": {
             type: "raster",
-            tiles: [
-              "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-            ],
+            tiles: [MAP_TILE_SOURCES.esriDarkLabels],
             tileSize: 256,
             maxzoom: 16,
           },
+          "base-streets": {
+            type: "raster",
+            tiles: [MAP_TILE_SOURCES.esriStreetMap],
+            tileSize: 256,
+            maxzoom: 19,
+          },
           "base-sat": {
             type: "raster",
-            tiles: [
-              "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-            ],
+            tiles: [MAP_TILE_SOURCES.esriImagery],
             tileSize: 256,
-            maxzoom: 18,
+            maxzoom: 19,
+          },
+          "sat-transport": {
+            type: "raster",
+            tiles: [MAP_TILE_SOURCES.esriTransportation],
+            tileSize: 256,
+            maxzoom: 19,
           },
           "sat-labels": {
             type: "raster",
-            tiles: [
-              "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-            ],
+            tiles: [MAP_TILE_SOURCES.esriBoundariesLabels],
             tileSize: 256,
-            maxzoom: 18,
+            maxzoom: 19,
           },
           "gibs-imerg": {
             type: "raster",
@@ -224,10 +230,24 @@ function WeatherRadarInner({
           { id: "bg", type: "background", paint: { "background-color": "#040914" } },
           { id: "base-dark-layer", type: "raster", source: "base-dark" },
           {
+            id: "base-streets-layer",
+            type: "raster",
+            source: "base-streets",
+            layout: { visibility: "none" },
+          },
+          {
             id: "base-sat-layer",
             type: "raster",
             source: "base-sat",
             layout: { visibility: "none" },
+          },
+          {
+            id: "sat-transport-layer",
+            type: "raster",
+            source: "sat-transport",
+            minzoom: 8,
+            layout: { visibility: "none" },
+            paint: { "raster-opacity": 0.78 },
           },
           {
             id: "gibs-imerg-layer",
@@ -254,7 +274,7 @@ function WeatherRadarInner({
       center: [lng, lat],
       zoom: targetZoom,
       minZoom: 1,
-      maxZoom: 16,
+      maxZoom: 18,
       attributionControl: false,
     });
 
@@ -284,7 +304,13 @@ function WeatherRadarInner({
       if (!map.getLayer("base-dark-layer") || !map.getLayer("base-sat-layer")) return;
       map.setLayoutProperty("base-dark-layer", "visibility", baseStyle === "dark" ? "visible" : "none");
       map.setLayoutProperty("dark-labels-layer", "visibility", baseStyle === "dark" ? "visible" : "none");
+      if (map.getLayer("base-streets-layer")) {
+        map.setLayoutProperty("base-streets-layer", "visibility", baseStyle === "streets" ? "visible" : "none");
+      }
       map.setLayoutProperty("base-sat-layer", "visibility", baseStyle === "satellite" ? "visible" : "none");
+      if (map.getLayer("sat-transport-layer")) {
+        map.setLayoutProperty("sat-transport-layer", "visibility", baseStyle === "satellite" ? "visible" : "none");
+      }
       map.setLayoutProperty("sat-labels-layer", "visibility", baseStyle === "satellite" ? "visible" : "none");
     };
     syncBase();
@@ -646,7 +672,7 @@ function WeatherRadarInner({
           <span className="inline-flex items-center gap-1 text-slate-400 mr-0.5">
             <Layers className="h-3 w-3 text-cyan-400" aria-hidden="true" />
           </span>
-          {(["dark", "satellite"] as const).map((b) => (
+          {(["dark", "streets", "satellite"] as const).map((b) => (
             <button
               key={b}
               type="button"
@@ -655,11 +681,14 @@ function WeatherRadarInner({
               className={cn(
                 "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 capitalize transition",
                 baseStyle === b
-                  ? "border-blue-400/55 bg-blue-500/20 text-blue-100"
+                  ? b === "streets"
+                    ? "border-emerald-400/55 bg-emerald-500/20 text-emerald-100"
+                    : "border-blue-400/55 bg-blue-500/20 text-blue-100"
                   : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
               )}
             >
               {b === "satellite" && <Satellite className="h-3 w-3" aria-hidden="true" />}
+              {b === "streets" && <MapIcon className="h-3 w-3" aria-hidden="true" />}
               {b}
             </button>
           ))}
@@ -798,9 +827,11 @@ function WeatherRadarInner({
               <span className="text-slate-400">· Radar scaled</span>
             )}
           </div>
-          {baseStyle === "satellite" && (
+          {(baseStyle === "satellite" || baseStyle === "streets") && (
             <div className="w-fit rounded-md border border-white/10 bg-[#030712]/78 px-2 py-0.5 font-mono text-[9px] text-slate-300 backdrop-blur-sm">
-              Imagery © Esri, Earthstar Geographics
+              {baseStyle === "satellite"
+                ? MAP_ATTRIBUTIONS.esriImageryWithRoads
+                : MAP_ATTRIBUTIONS.esriStreets}
             </div>
           )}
         </div>

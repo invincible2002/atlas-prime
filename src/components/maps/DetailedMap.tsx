@@ -5,21 +5,32 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { Layers, ExternalLink, Compass, Crosshair } from "lucide-react";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { MAP_ATTRIBUTIONS, MAP_TILE_SOURCES } from "@/lib/maps/config";
+import { useMapsMeta } from "@/lib/maps/useMapsMeta";
 import { cn } from "@/lib/utilities/cn";
 import type { LocationResult } from "@/types";
 
-export type BasemapLayerId = "hybrid" | "satellite" | "streets" | "dark" | "terrain";
+export type BasemapLayerId =
+  | "hybrid"
+  | "satellite"
+  | "streets"
+  | "dark"
+  | "terrain"
+  | "vector3d"
+  | "vectorDark";
 
 const BASEMAPS: Array<{
   id: BasemapLayerId;
   label: string;
   attribution: string;
 }> = [
-  { id: "hybrid", label: "Satellite + Labels", attribution: "Imagery © Esri, Earthstar Geographics · Labels © Esri" },
-  { id: "satellite", label: "Satellite", attribution: "Imagery © Esri, Maxar, Earthstar Geographics" },
-  { id: "streets", label: "Streets & Buildings", attribution: "© OpenStreetMap contributors" },
-  { id: "dark", label: "Dark Ops", attribution: "Dark Canvas © Esri, HERE, Garmin, © OpenStreetMap" },
-  { id: "terrain", label: "Terrain", attribution: "© OpenStreetMap · © OpenTopoMap" },
+  { id: "hybrid", label: "Satellite + Labels", attribution: MAP_ATTRIBUTIONS.esriImageryWithRoads },
+  { id: "satellite", label: "Satellite", attribution: MAP_ATTRIBUTIONS.esriImagery },
+  { id: "streets", label: "Streets & Buildings", attribution: MAP_ATTRIBUTIONS.osmRaster },
+  { id: "dark", label: "Dark Ops", attribution: MAP_ATTRIBUTIONS.esriDark },
+  { id: "terrain", label: "Terrain", attribution: MAP_ATTRIBUTIONS.openTopo },
+  { id: "vector3d", label: "2026 Vector (3D)", attribution: MAP_ATTRIBUTIONS.openFreeMapVector },
+  { id: "vectorDark", label: "2026 Vector Dark", attribution: MAP_ATTRIBUTIONS.openFreeMapVector },
 ];
 
 function createCircleGeoJSON(lat: number, lng: number, radiusMeters: number, steps = 64): GeoJSON.Feature<GeoJSON.Polygon> {
@@ -66,49 +77,50 @@ function getZoomForPrecision(location: LocationResult): number {
   }
 }
 
-function buildStyle(layer: BasemapLayerId): maplibregl.StyleSpecification {
+function buildStyle(layer: BasemapLayerId): maplibregl.StyleSpecification | string {
+  if (layer === "vector3d") return MAP_TILE_SOURCES.openFreeMapStyles.liberty;
+  if (layer === "vectorDark") return MAP_TILE_SOURCES.openFreeMapStyles.fiord;
+
   const sources: maplibregl.StyleSpecification["sources"] = {
     esri_imagery: {
       type: "raster",
-      tiles: [
-        "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      ],
+      tiles: [MAP_TILE_SOURCES.esriImagery],
+      tileSize: 256,
+      maxzoom: 19,
+    },
+    esri_transport: {
+      type: "raster",
+      tiles: [MAP_TILE_SOURCES.esriTransportation],
       tileSize: 256,
       maxzoom: 19,
     },
     esri_labels: {
       type: "raster",
-      tiles: [
-        "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-      ],
+      tiles: [MAP_TILE_SOURCES.esriBoundariesLabels],
       tileSize: 256,
       maxzoom: 19,
     },
     osm_streets: {
       type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
+      tiles: [MAP_TILE_SOURCES.osmRaster],
       tileSize: 256,
       maxzoom: 19,
     },
     esri_dark: {
       type: "raster",
-      tiles: [
-        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-      ],
+      tiles: [MAP_TILE_SOURCES.esriDarkBase],
       tileSize: 256,
       maxzoom: 16,
     },
     esri_dark_labels: {
       type: "raster",
-      tiles: [
-        "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-      ],
+      tiles: [MAP_TILE_SOURCES.esriDarkLabels],
       tileSize: 256,
       maxzoom: 16,
     },
     opentopo: {
       type: "raster",
-      tiles: ["https://a.tile.opentopomap.org/{z}/{x}/{y}.png"],
+      tiles: [MAP_TILE_SOURCES.openTopo],
       tileSize: 256,
       maxzoom: 17,
     },
@@ -123,6 +135,13 @@ function buildStyle(layer: BasemapLayerId): maplibregl.StyleSpecification {
   } else if (layer === "hybrid") {
     layers.push(
       { id: "base-imagery", type: "raster", source: "esri_imagery" },
+      {
+        id: "overlay-transport",
+        type: "raster",
+        source: "esri_transport",
+        minzoom: 9,
+        paint: { "raster-opacity": 0.78 },
+      },
       { id: "overlay-labels", type: "raster", source: "esri_labels", paint: { "raster-opacity": 0.9 } }
     );
   } else if (layer === "streets") {
@@ -156,9 +175,11 @@ function DetailedMapInner({
   height = "100%",
   className,
 }: DetailedMapProps) {
+  const mapsMeta = useMapsMeta();
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerRef = useRef<maplibregl.Marker | null>(null);
+  const hasMountedStyleRef = useRef(false);
   const onReverseRef = useRef(onReverseClick);
   const [basemap, setBasemap] = useState<BasemapLayerId>("hybrid");
   const [zoomReadout, setZoomReadout] = useState<number>(14);
@@ -210,11 +231,20 @@ function DetailedMapInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Switch basemap style cleanly
+  // Switch basemap style cleanly without double-loading on mount
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    if (!hasMountedStyleRef.current) {
+      hasMountedStyleRef.current = true;
+      return;
+    }
     map.setStyle(buildStyle(basemap));
+    if (basemap === "vector3d" && map.getZoom() >= 14) {
+      map.easeTo({ pitch: 42, duration: 500 });
+    } else if (basemap !== "vector3d" && map.getPitch() > 0) {
+      map.easeTo({ pitch: 0, duration: 400 });
+    }
   }, [basemap]);
 
   // Fly to selected location & draw marker + uncertainty radius circle
@@ -360,6 +390,9 @@ function DetailedMapInner({
         )}
         <span className="rounded bg-[#040914]/80 px-2 py-0.5 text-[9px] text-slate-400 font-mono">
           {activeBasemapMeta.attribution}
+          {(basemap === "vector3d" || basemap === "vectorDark") && mapsMeta?.osmVectorSnapshot
+            ? ` · Snapshot ${mapsMeta.osmVectorSnapshot}`
+            : ""}
         </span>
       </div>
     </div>

@@ -1,7 +1,7 @@
-const CACHE_NAME = "atlas-prime-shell-v1";
+const CACHE_NAME = "atlas-prime-shell-v2";
 const STATIC_ASSETS = [
   "/manifest.webmanifest",
-  "/data/world-110m.json",
+  "/data/countries-50m.json",
   "/data/tectonic-plates.json",
   "/textures/earth-day.png",
 ];

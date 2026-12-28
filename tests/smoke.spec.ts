@@ -196,6 +196,9 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(hubMetricGroup.getByRole("button", { name: "Temp", exact: true })).toHaveAttribute("aria-pressed", "true");
     await hubMetricGroup.getByRole("button", { name: "US AQI", exact: true }).click();
     await expect(hubMetricGroup.getByRole("button", { name: "US AQI", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /^streets$/i }).first().click();
+    await expect(page.getByRole("button", { name: /^streets$/i }).first()).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(/Streets © Esri/i).first()).toBeVisible();
     await page.getByRole("button", { name: /^satellite$/i }).first().click();
     await expect(page.getByRole("button", { name: /^satellite$/i }).first()).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText(/Imagery © Esri/i).first()).toBeVisible();
@@ -357,6 +360,21 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await baseGroup.getByRole("button", { name: "Satellite", exact: true }).click();
     await expect(baseGroup.getByRole("button", { name: "Satellite", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText(/Imagery © Esri/i)).toBeVisible();
+    await baseGroup.getByRole("button", { name: "Streets", exact: true }).click();
+    await expect(baseGroup.getByRole("button", { name: "Streets", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(/OpenFreeMap|Streets © Esri/i)).toBeVisible({ timeout: 10_000 });
+  });
+
+  test("2026 maps metadata API returns verified vector planet snapshot", async ({ request }) => {
+    const metaRes = await request.get("/api/maps/meta");
+    expect(metaRes.status()).toBe(200);
+    const metaJson = await metaRes.json();
+    expect(typeof metaJson.imagerySource).toBe("string");
+    expect(typeof metaJson.streetsSource).toBe("string");
+    expect(["LIVE", "UNAVAILABLE"]).toContain(metaJson.status);
+    if (metaJson.status === "LIVE") {
+      expect(metaJson.osmVectorSnapshot).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
   });
 
   test("globe precision inspector renders inline live weather and AQI strip", async ({ page }) => {
@@ -374,6 +392,9 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     // Returning from Street / Satellite to 3D Globe with an open area stays on 3D Globe
     await page.getByRole("button", { name: "Street / Satellite", exact: true }).click();
     await expect(page.getByRole("button", { name: /Return to 3D Globe/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Satellite + Labels", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "2026 Vector (3D)", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "2026 Vector Dark", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "3D Globe", exact: true }).click();
     await page.waitForTimeout(2500);
     await expect(page.getByRole("button", { name: "3D Globe", exact: true })).toHaveAttribute("aria-pressed", "true");

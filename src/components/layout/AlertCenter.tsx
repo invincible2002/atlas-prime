@@ -9,12 +9,15 @@ import {
   ArrowRight,
   ArrowUpRight,
   Bell,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Download,
   Flame,
   Newspaper,
   Orbit,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Wind,
   X,
@@ -60,6 +63,8 @@ function DomainIcon({ domain }: { domain: GlobalAlert["domain"] }) {
   switch (domain) {
     case "seismic":
       return <Activity className="h-4 w-4 text-orange-300 shrink-0" aria-hidden="true" />;
+    case "disaster":
+      return <ShieldAlert className="h-4 w-4 text-rose-300 shrink-0" aria-hidden="true" />;
     case "air-quality":
       return <Wind className="h-4 w-4 text-amber-300 shrink-0" aria-hidden="true" />;
     case "space":
@@ -82,7 +87,13 @@ export function AlertCenter() {
   );
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("alerts");
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
+
+  // Batch rotation refs so every 2-minute sync pulls fresh upstream data and rotates to the next 20 alerts
+  const pendingPageRef = useRef<number | null>(null);
   const forceFreshRef = useRef(false);
+  const lastFetchedAtRef = useRef<string | null>(null);
+  const currentMetaRef = useRef<{ page: number; totalPages: number }>({ page: 0, totalPages: 1 });
+  const initialFetchDoneRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -96,10 +107,38 @@ export function AlertCenter() {
   const { data: env, isLoading, isFetching, dataUpdatedAt, refetch } = useQuery<AlertsResponse>({
     queryKey: ["global-alerts"],
     queryFn: async () => {
-      const fresh = forceFreshRef.current;
-      forceFreshRef.current = false;
-      const url = fresh ? "/api/alerts?fresh=1" : "/api/alerts";
-      return (await fetch(url, { cache: "no-store" })).json();
+      const qs = new URLSearchParams();
+      let targetPage = 0;
+
+      if (pendingPageRef.current !== null) {
+        targetPage = pendingPageRef.current;
+        pendingPageRef.current = null;
+      } else if (initialFetchDoneRef.current) {
+        // Automatic 2-minute refresh: advance to next batch of 20 verified alerts + pin any newly arrived ones
+        const { page, totalPages } = currentMetaRef.current;
+        targetPage = totalPages > 1 ? (page + 1) % totalPages : 0;
+        qs.set("fresh", "1");
+      }
+
+      if (forceFreshRef.current) {
+        qs.set("fresh", "1");
+        forceFreshRef.current = false;
+      }
+
+      if (targetPage > 0) qs.set("page", String(targetPage));
+      if (initialFetchDoneRef.current && lastFetchedAtRef.current) {
+        qs.set("since", lastFetchedAtRef.current);
+      }
+
+      const url = qs.toString() ? `/api/alerts?${qs.toString()}` : "/api/alerts";
+      const json = (await (await fetch(url, { cache: "no-store" })).json()) as AlertsResponse;
+
+      initialFetchDoneRef.current = true;
+      currentMetaRef.current = { page: json.page ?? 0, totalPages: json.totalPages ?? 1 };
+      if (json.meta?.fetchedAt) {
+        lastFetchedAtRef.current = json.meta.fetchedAt;
+      }
+      return json;
     },
     staleTime: 60_000,
     refetchInterval: REFRESH_INTERVAL_MS,
@@ -114,8 +153,13 @@ export function AlertCenter() {
 
   const alerts = useMemo(() => env?.data ?? [], [env?.data]);
   const latestNews = useMemo(() => env?.latestNews ?? [], [env?.latestNews]);
+  const totalAlerts = env?.totalAlerts ?? alerts.length;
+  const page = env?.page ?? 0;
+  const totalPages = env?.totalPages ?? 1;
+  const newCount = env?.newCount ?? 0;
+  const globalCounts = env?.counts;
 
-  const counts = useMemo(() => {
+  const batchCounts = useMemo(() => {
     let critical = 0;
     let warning = 0;
     let advisory = 0;
@@ -132,17 +176,33 @@ export function AlertCenter() {
     [alerts, severityFilter]
   );
 
-  const handleManualRefresh = () => {
+  const handleNextBatch = () => {
+    pendingPageRef.current = (page + 1) % totalPages;
     forceFreshRef.current = true;
     void refetch();
   };
 
-  const badgeClass =
-    counts.critical > 0
-      ? "bg-rose-500 text-white"
-      : counts.warning > 0
-        ? "bg-amber-400 text-[#040914]"
-        : "bg-cyan-400 text-[#040914]";
+  const handlePrevBatch = () => {
+    pendingPageRef.current = (page - 1 + totalPages) % totalPages;
+    void refetch();
+  };
+
+  const handleManualRefresh = () => {
+    // Manual Refresh advances to the next 20 alerts while checking upstream for brand-new ones
+    pendingPageRef.current = totalPages > 1 ? (page + 1) % totalPages : 0;
+    forceFreshRef.current = true;
+    void refetch();
+  };
+
+  const badgeCount = totalAlerts;
+  const hasCritical = (globalCounts?.critical ?? batchCounts.critical) > 0;
+  const hasWarning = (globalCounts?.warning ?? batchCounts.warning) > 0;
+
+  const badgeClass = hasCritical
+    ? "bg-rose-500 text-white"
+    : hasWarning
+      ? "bg-amber-400 text-[#040914]"
+      : "bg-cyan-400 text-[#040914]";
 
   return (
     <>
@@ -152,21 +212,22 @@ export function AlertCenter() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={
-          alerts.length > 0
-            ? `Global Alert Center (${alerts.length} active)`
+          badgeCount > 0
+            ? `Global Alert Center (${badgeCount} active${newCount > 0 ? `, ${newCount} new` : ""})`
             : "Global Alert Center"
         }
         className="relative inline-flex items-center justify-center rounded-lg border border-white/15 bg-white/[0.04] p-2 text-slate-200 transition hover:border-cyan-400/45 hover:bg-cyan-500/10 hover:text-white"
       >
         <Bell className="h-4 w-4" aria-hidden="true" />
-        {alerts.length > 0 && (
+        {badgeCount > 0 && (
           <span
             className={cn(
               "absolute -right-1.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 font-mono text-[10px] font-bold leading-none shadow-sm",
-              badgeClass
+              badgeClass,
+              newCount > 0 && "ring-2 ring-cyan-300/70"
             )}
           >
-            {alerts.length > 99 ? "99+" : alerts.length}
+            {badgeCount > 99 ? "99+" : badgeCount}
           </span>
         )}
       </button>
@@ -196,13 +257,13 @@ export function AlertCenter() {
                     <ProvenanceBadge status={env?.meta.status ?? "UNAVAILABLE"} />
                   </div>
                   <p className="mt-1 text-[11px] font-mono text-slate-400">
-                    {env?.meta.note ?? "Polling live hazard, news, and atmospheric feeds…"}
+                    {env?.meta.note ?? "Polling USGS, UN/EC GDACS, Open-Meteo, NOAA, NASA & 24 RSS feeds…"}
                   </p>
                   <p className="mt-1 inline-flex items-center gap-1.5 font-mono text-[10px] text-cyan-300/90">
                     <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
                     <span>
-                      Auto-refresh: 2m · Next sync {countdownLabel}
-                      {lastUpdatedLabel ? ` · Synced ${lastUpdatedLabel}` : ""}
+                      Auto-refresh: 2m · Next 20 in {countdownLabel}
+                      {lastUpdatedLabel ? ` · ${lastUpdatedLabel}` : ""}
                     </span>
                   </p>
                 </div>
@@ -212,6 +273,7 @@ export function AlertCenter() {
                     onClick={handleManualRefresh}
                     disabled={isFetching}
                     aria-label="Refresh alerts"
+                    title="Fetch fresh telemetry and advance to next 20 alerts"
                     className="rounded-lg border border-white/12 p-1.5 text-slate-300 transition hover:border-cyan-400/40 hover:text-white disabled:opacity-50"
                   >
                     <RefreshCw
@@ -248,7 +310,7 @@ export function AlertCenter() {
                       : "border-white/10 bg-white/[0.02] text-slate-400 hover:text-white"
                   )}
                 >
-                  Active Alerts ({alerts.length})
+                  Active Alerts ({alerts.length}/{totalAlerts})
                 </button>
                 <button
                   type="button"
@@ -266,34 +328,69 @@ export function AlertCenter() {
                 </button>
               </div>
 
-              {/* Severity Filter Pills (Active Alerts tab only) */}
+              {/* Severity Filter Pills + Batch Rotation Controls (Active Alerts tab only) */}
               {drawerTab === "alerts" && (
-                <div
-                  className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.06] px-5 py-2.5"
-                  role="group"
-                  aria-label="Filter alerts by severity"
-                >
-                  {[
-                    { id: "all" as const, label: `All (${alerts.length})` },
-                    { id: "critical" as const, label: `Critical (${counts.critical})` },
-                    { id: "warning" as const, label: `Warning (${counts.warning})` },
-                    { id: "advisory" as const, label: `Advisory (${counts.advisory})` },
-                  ].map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setSeverityFilter(item.id)}
-                      aria-pressed={severityFilter === item.id}
-                      className={cn(
-                        "rounded-full border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition",
-                        severityFilter === item.id
-                          ? "border-cyan-400/55 bg-cyan-400/15 text-cyan-200"
-                          : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
-                      )}
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+                <div className="border-b border-white/[0.06] px-5 py-2.5 space-y-2">
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label="Filter alerts by severity"
+                  >
+                    {[
+                      { id: "all" as const, label: `All (${alerts.length})` },
+                      { id: "critical" as const, label: `Critical (${batchCounts.critical})` },
+                      { id: "warning" as const, label: `Warning (${batchCounts.warning})` },
+                      { id: "advisory" as const, label: `Advisory (${batchCounts.advisory})` },
+                    ].map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => setSeverityFilter(item.id)}
+                        aria-pressed={severityFilter === item.id}
+                        className={cn(
+                          "rounded-full border px-2.5 py-1 font-mono text-[10px] uppercase tracking-wider transition",
+                          severityFilter === item.id
+                            ? "border-cyan-400/55 bg-cyan-400/15 text-cyan-200"
+                            : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+                        )}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  {totalPages > 1 && (
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-400">
+                      <span>
+                        Batch {page + 1} of {totalPages} · {alerts.length} shown of {totalAlerts}
+                        {newCount > 0 && (
+                          <span className="ml-1.5 rounded bg-cyan-400/20 px-1.5 py-0.5 text-cyan-200">
+                            {newCount} NEW
+                          </span>
+                        )}
+                      </span>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={handlePrevBatch}
+                          disabled={isFetching}
+                          aria-label="Previous 20 alerts"
+                          className="inline-flex items-center rounded border border-white/12 px-1.5 py-0.5 text-slate-300 hover:border-cyan-400/40 hover:text-white disabled:opacity-40"
+                        >
+                          <ChevronLeft className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleNextBatch}
+                          disabled={isFetching}
+                          className="inline-flex items-center gap-0.5 rounded border border-cyan-400/35 bg-cyan-500/10 px-2 py-0.5 text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40"
+                        >
+                          Next 20
+                          <ChevronRight className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -301,7 +398,7 @@ export function AlertCenter() {
               <div className="flex-1 overflow-y-auto px-5 py-4 space-y-2.5">
                 {isLoading ? (
                   <p className="py-12 text-center font-mono text-xs text-cyan-300">
-                    Querying USGS, Open-Meteo, NOAA, NASA &amp; verified RSS feeds…
+                    Querying USGS, UN/EC GDACS, Open-Meteo, NOAA, NASA &amp; 24 global RSS feeds…
                   </p>
                 ) : drawerTab === "news" ? (
                   latestNews.length === 0 ? (
@@ -309,8 +406,8 @@ export function AlertCenter() {
                       <Newspaper className="mx-auto h-7 w-7 text-slate-500" aria-hidden="true" />
                       <p className="text-sm font-medium text-white">No recent verified headlines</p>
                       <p className="text-[11px] leading-relaxed text-slate-400">
-                        Only timestamped articles published within the last 24 hours from verified
-                        RSS sources are displayed here.
+                        Only timestamped articles published within the last 24 hours from 24
+                        verified global &amp; India RSS sources are displayed here.
                       </p>
                     </div>
                   ) : (
@@ -367,12 +464,12 @@ export function AlertCenter() {
                         ? "Alert feeds currently unreachable"
                         : severityFilter === "all"
                           ? "All monitored feeds currently quiet"
-                          : `No ${severityFilter} alerts active`}
+                          : `No ${severityFilter} alerts in this batch`}
                     </p>
                     <p className="text-[11px] leading-relaxed text-slate-400">
-                      Thresholds: USGS M5.0+ or tsunami-flagged quakes, hubs with US AQI &gt; 150,
-                      NOAA Kp ≥ 4 or solar wind ≥ 600 km/s, open NASA EONET events, and urgent
-                      verified RSS news (&le; 12h old).
+                      Sources: USGS M4.5+/tsunami, UN/EC GDACS disasters, hub US AQI &gt; 150,
+                      NOAA Kp ≥ 4 / solar wind ≥ 600 km/s, NASA EONET, and verified global critical
+                      news across 24 RSS feeds.
                     </p>
                   </div>
                 ) : (
@@ -381,8 +478,13 @@ export function AlertCenter() {
                     const inner = (
                       <>
                         <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
                             <DomainIcon domain={alert.domain} />
+                            {alert.isNew && (
+                              <span className="rounded-full bg-cyan-400 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-wider text-[#040914]">
+                                NEW
+                              </span>
+                            )}
                             <span
                               className={cn(
                                 "rounded-full border px-2 py-0.5 font-mono text-[9px] uppercase tracking-wider",
@@ -474,9 +576,9 @@ export function AlertCenter() {
                     onClick={() => {
                       const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
                       downloadTextFile(
-                        `atlas-prime-alerts-${stamp}.md`,
+                        `atlas-prime-alerts-batch${page + 1}-${stamp}.md`,
                         buildBriefingMarkdown({
-                          scopeTitle: "Live Alert & Verified News Briefing",
+                          scopeTitle: `Live Alert & Verified News Briefing (Batch ${page + 1}/${totalPages})`,
                           alerts,
                           alertsNote: env?.meta.note,
                           latestNews,
@@ -494,9 +596,9 @@ export function AlertCenter() {
                     onClick={() => {
                       const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
                       downloadTextFile(
-                        `atlas-prime-alerts-${stamp}.json`,
+                        `atlas-prime-alerts-batch${page + 1}-${stamp}.json`,
                         buildBriefingJson({
-                          scopeTitle: "Live Alert & Verified News Briefing",
+                          scopeTitle: `Live Alert & Verified News Briefing (Batch ${page + 1}/${totalPages})`,
                           alerts,
                           alertsNote: env?.meta.note,
                           latestNews,

@@ -269,11 +269,18 @@ export const DATA_SOURCES = [
     freshness: "Near Real-Time",
   },
   {
-    name: "Verified Public RSS (BBC, NPR, NASA, Ars, DW, Al Jazeera, The Hindu, NDTV)",
+    name: "Verified Public RSS (24 Global & India Feeds: BBC Regions, UN News, DW, Al Jazeera, France 24, CBC, ABC, Africanews, NASA, NPR, Ars, The Hindu, NDTV)",
     domain: "Global & India News Intelligence",
     url: "https://www.bbc.com/news",
     authRequired: false,
     freshness: "Auto-Sync (2 min)",
+  },
+  {
+    name: "UN/EC GDACS Global Disaster Alerts",
+    domain: "Red / Orange / Green Disaster Alerts",
+    url: "https://www.gdacs.org",
+    authRequired: false,
+    freshness: "Live XML (EQ, TC, FL, VO, WF, DR)",
   },
   {
     name: "WhereTheISS & CelesTrak GP",

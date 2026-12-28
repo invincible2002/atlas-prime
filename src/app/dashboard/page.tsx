@@ -19,6 +19,7 @@ import {
   Printer,
   Radio,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
   Sun,
   Users,
@@ -70,6 +71,8 @@ function AlertDomainIcon({ domain }: { domain: GlobalAlert["domain"] }) {
   switch (domain) {
     case "seismic":
       return <Activity className="h-3.5 w-3.5 text-orange-300 shrink-0" aria-hidden="true" />;
+    case "disaster":
+      return <ShieldAlert className="h-3.5 w-3.5 text-rose-300 shrink-0" aria-hidden="true" />;
     case "air-quality":
       return <Wind className="h-3.5 w-3.5 text-amber-300 shrink-0" aria-hidden="true" />;
     case "space":
@@ -228,6 +231,7 @@ export default function DashboardPage() {
   const allHubs = useMemo(() => hubsEnv?.data ?? [], [hubsEnv]);
 
   const alertCounts = useMemo(() => {
+    if (alertsEnv?.counts) return alertsEnv.counts;
     let critical = 0;
     let warning = 0;
     let advisory = 0;
@@ -237,7 +241,7 @@ export default function DashboardPage() {
       else advisory++;
     }
     return { critical, warning, advisory };
-  }, [alerts]);
+  }, [alerts, alertsEnv]);
 
   const featuredHubs = useMemo(() => {
     if (allHubs.length === 0) return [];
@@ -727,7 +731,7 @@ export default function DashboardPage() {
               Latest Verified News
             </h2>
             <div className="flex items-center gap-3">
-              <ProvenanceBadge status={newsBundle?.news.meta.status ?? "SAMPLE"} source="13 RSS Feeds" />
+              <ProvenanceBadge status={newsBundle?.news.meta.status ?? "SAMPLE"} source="24 RSS Feeds" />
               <Link href="/news" className="no-print text-xs text-cyan-300 hover:text-cyan-200">
                 All feeds →
               </Link>
@@ -784,9 +788,10 @@ export default function DashboardPage() {
           <ProvenanceBadge status={countriesEnv?.meta.status ?? "SAMPLE"} source="World Bank" />
           <ProvenanceBadge status={newsBundle?.events.meta.status ?? "SAMPLE"} source="NASA EONET" />
           <ProvenanceBadge status={quakesEnv?.meta.status ?? "SAMPLE"} source="USGS Seismic" />
+          <ProvenanceBadge status={alertsEnv?.meta.status ?? "SAMPLE"} source="UN/EC GDACS" />
           <ProvenanceBadge status={spaceWeatherEnv?.meta.status ?? "SAMPLE"} source="NOAA SWPC" />
           <ProvenanceBadge status={hubsEnv?.meta.status ?? "SAMPLE"} source="Open-Meteo 16-Hubs" />
-          <ProvenanceBadge status={newsBundle?.news.meta.status ?? "SAMPLE"} source="13 Verified RSS" />
+          <ProvenanceBadge status={newsBundle?.news.meta.status ?? "SAMPLE"} source="24 Verified RSS" />
           <ProvenanceBadge status={issEnv?.meta.status ?? "SAMPLE"} source="WhereTheISS" />
         </div>
       </div>

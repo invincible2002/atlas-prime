@@ -233,6 +233,7 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByText("NOAA SWPC Space Weather")).toBeVisible();
     await expect(page.getByText("RainViewer Public Radar")).toBeVisible();
     await expect(page.getByText("NASA GIBS IMERG")).toBeVisible();
+    await expect(page.getByText("UN/EC GDACS Global Disaster Alerts")).toBeVisible();
   });
 
   test("countries directory and detail page render KPIs, density, CO2, and quick links", async ({ page }) => {
@@ -271,9 +272,22 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     expect(res.headers()["cache-control"]).toContain("no-store");
     const json = await res.json();
     expect(Array.isArray(json.data)).toBe(true);
+    expect(json.data.length).toBeLessThanOrEqual(20);
+    expect(json.pageSize).toBe(20);
+    expect(typeof json.totalAlerts).toBe("number");
+    expect(typeof json.totalPages).toBe("number");
     expect(Array.isArray(json.latestNews)).toBe(true);
     expect(json.refreshIntervalSec).toBe(120);
     expect(typeof json.meta?.source).toBe("string");
+
+    if (json.totalPages > 1) {
+      const page2Res = await request.get("/api/alerts?page=1");
+      expect(page2Res.status()).toBe(200);
+      const page2Json = await page2Res.json();
+      expect(page2Json.page).toBe(1);
+      expect(page2Json.data.length).toBeLessThanOrEqual(20);
+      expect(page2Json.data.length).toBeGreaterThan(0);
+    }
 
     await page.goto("/about");
     const bell = page.getByRole("button", { name: /Global Alert Center/i });
@@ -286,6 +300,12 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(drawer.getByRole("button", { name: /All \(/i })).toBeVisible();
     await expect(drawer.getByRole("button", { name: "MD", exact: true })).toBeVisible();
     await expect(drawer.getByRole("button", { name: "JSON", exact: true })).toBeVisible();
+    if (json.totalPages > 1) {
+      const nextBtn = drawer.getByRole("button", { name: /Next 20/i });
+      await expect(nextBtn).toBeVisible();
+      await nextBtn.click();
+      await expect(drawer.getByText(/Batch 2 of/i)).toBeVisible();
+    }
     const newsTab = drawer.getByRole("tab", { name: /Verified News/i });
     await newsTab.click();
     await expect(newsTab).toHaveAttribute("aria-selected", "true");

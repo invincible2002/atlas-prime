@@ -10,6 +10,12 @@ interface RssFeedSpec {
 
 const RSS_FEEDS: RssFeedSpec[] = [
   { url: "https://feeds.bbci.co.uk/news/world/rss.xml", source: "BBC World", category: "World", region: "Global" },
+  { url: "https://feeds.bbci.co.uk/news/world/asia/rss.xml", source: "BBC Asia", category: "World", region: "Global" },
+  { url: "https://feeds.bbci.co.uk/news/world/europe/rss.xml", source: "BBC Europe", category: "World", region: "Global" },
+  { url: "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml", source: "BBC Middle East", category: "World", region: "Global" },
+  { url: "https://feeds.bbci.co.uk/news/world/africa/rss.xml", source: "BBC Africa", category: "World", region: "Global" },
+  { url: "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", source: "BBC Latin America", category: "World", region: "Global" },
+  { url: "https://feeds.bbci.co.uk/news/world/us_and_canada/rss.xml", source: "BBC US & Canada", category: "World", region: "Global" },
   { url: "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", source: "BBC Science & Env", category: "Environment", region: "Global" },
   { url: "https://feeds.bbci.co.uk/news/technology/rss.xml", source: "BBC Technology", category: "Technology", region: "Global" },
   { url: "https://feeds.bbci.co.uk/news/business/rss.xml", source: "BBC Business", category: "Economy", region: "Global" },
@@ -18,6 +24,11 @@ const RSS_FEEDS: RssFeedSpec[] = [
   { url: "https://feeds.arstechnica.com/arstechnica/science", source: "Ars Technica", category: "Science", region: "Global" },
   { url: "https://rss.dw.com/xml/rss-en-world", source: "DW World", category: "World", region: "Global" },
   { url: "https://www.aljazeera.com/xml/rss/all.xml", source: "Al Jazeera", category: "World", region: "Global" },
+  { url: "https://news.un.org/feed/subscribe/en/news/all/rss.xml", source: "UN News", category: "World", region: "Global" },
+  { url: "https://www.france24.com/en/rss", source: "France 24", category: "World", region: "Global" },
+  { url: "https://www.cbc.ca/webfeed/rss/rss-world", source: "CBC World", category: "World", region: "Global" },
+  { url: "https://www.abc.net.au/news/feed/51120/rss.xml", source: "ABC Australia", category: "World", region: "Global" },
+  { url: "https://www.africanews.com/feed/rss", source: "Africanews", category: "World", region: "Global" },
   { url: "https://www.thehindu.com/news/national/feeder/default.rss", source: "The Hindu National", category: "World", region: "India" },
   { url: "https://www.thehindu.com/news/national/andhra-pradesh/feeder/default.rss", source: "The Hindu AP", category: "World", region: "India" },
   { url: "https://www.thehindu.com/sci-tech/feeder/default.rss", source: "The Hindu Sci-Tech", category: "Science", region: "India" },
@@ -106,7 +117,7 @@ export async function getGlobalNews(
   region?: string,
   sourceFilter?: string
 ): Promise<ApiEnvelope<NewsItem[]>> {
-  const cacheKey = "news:rss:all-v2";
+  const cacheKey = "news:rss:all-v3";
   const now = Date.now();
   const canForce = forceFresh && now - lastNewsForcedFetchMs > 15_000;
   let allEnvelope = canForce ? null : getCached<ApiEnvelope<NewsItem[]>>(cacheKey);
@@ -132,7 +143,7 @@ export async function getGlobalNews(
         activeSources.push(RSS_FEEDS[idx].source);
         for (const item of r.value) {
           const canonUrl = normalizeArticleUrl(item.url);
-          const canonTitle = `${item.source.toLowerCase()}::${item.title.toLowerCase().replace(/\s+/g, " ").trim()}`;
+          const canonTitle = item.title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
           if (!seenUrls.has(canonUrl) && !seenTitles.has(canonTitle)) {
             seenUrls.add(canonUrl);
             seenTitles.add(canonTitle);

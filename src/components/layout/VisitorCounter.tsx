@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { Users } from "lucide-react";
 
-const SESSION_KEY = "atlas_prime_visitor_counted_v1";
+const VISITOR_FLAG_KEY = "atlas_prime_visitor_v2";
+const POLL_INTERVAL_MS = 20_000;
 
 interface VisitorResponse {
   count: number | null;
@@ -18,34 +19,39 @@ export function VisitorCounter() {
     let active = true;
     let alreadyCounted = false;
     try {
-      alreadyCounted = sessionStorage.getItem(SESSION_KEY) === "1";
+      alreadyCounted = localStorage.getItem(VISITOR_FLAG_KEY) === "1";
     } catch {
       alreadyCounted = false;
     }
 
-    const method = alreadyCounted ? "GET" : "POST";
-    fetch("/api/visitors", { method, cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: VisitorResponse | null) => {
-        if (!active || !data) return;
-        if (typeof data.count === "number") {
-          setCount(data.count);
-          setSource(data.source);
-          if (!alreadyCounted) {
+    const fetchCount = (method: "GET" | "POST") => {
+      fetch("/api/visitors", { method, cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: VisitorResponse | null) => {
+          if (!active || !data) return;
+          if (typeof data.count === "number") {
+            setCount(data.count);
+            setSource(data.source);
             try {
-              sessionStorage.setItem(SESSION_KEY, "1");
+              localStorage.setItem(VISITOR_FLAG_KEY, "1");
             } catch {
               // ignore storage errors
             }
           }
-        }
-      })
-      .catch(() => {
-        // leave unavailable state quietly
-      });
+        })
+        .catch(() => {
+          // leave unavailable state quietly
+        });
+    };
+
+    // Only attempt increment on genuinely new visit (server also enforces HttpOnly cookie)
+    fetchCount(alreadyCounted ? "GET" : "POST");
+
+    const pollId = window.setInterval(() => fetchCount("GET"), POLL_INTERVAL_MS);
 
     return () => {
       active = false;
+      window.clearInterval(pollId);
     };
   }, []);
 

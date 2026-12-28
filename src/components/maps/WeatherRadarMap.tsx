@@ -513,18 +513,23 @@ function WeatherRadarInner({
     };
   }, [host, currentFrame, showRadar, scheme]);
 
-  // Smooth opacity slider updates without recreating radar tile layers
+  // Smooth opacity slider updates across active radar buffer, satellite precip, and atmospheric canvas
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
+    cancelAnimationFrame(fadeRafRef.current);
     const activeLayer = `radar-buf-${activeBufRef.current}`;
-    if (showRadar && map.getLayer(activeLayer)) {
-      map.setPaintProperty(activeLayer, "raster-opacity", opacity);
+    const inactiveLayer = `radar-buf-${activeBufRef.current === 0 ? 1 : 0}`;
+    if (map.getLayer(activeLayer)) {
+      map.setPaintProperty(activeLayer, "raster-opacity", showRadar ? opacity : 0);
+    }
+    if (map.getLayer(inactiveLayer)) {
+      map.setPaintProperty(inactiveLayer, "raster-opacity", 0);
     }
     if (map.getLayer("gibs-imerg-layer")) {
-      map.setPaintProperty("gibs-imerg-layer", "raster-opacity", Math.min(0.85, opacity));
+      map.setPaintProperty("gibs-imerg-layer", "raster-opacity", showSatPrecip ? opacity : 0);
     }
-  }, [opacity, showRadar]);
+  }, [opacity, showRadar, showSatPrecip]);
 
   const timeLabel = currentFrame
     ? new Date(currentFrame.time * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
@@ -679,17 +684,17 @@ function WeatherRadarInner({
           </button>
         </div>
 
-        <label className="flex items-center gap-2 text-slate-400">
+        <label className="flex items-center gap-2 text-slate-300">
           <span>Opacity {Math.round(opacity * 100)}%</span>
           <input
             type="range"
-            min={0.2}
-            max={0.95}
+            min={0}
+            max={1}
             step={0.05}
             value={opacity}
             onChange={(e) => setOpacity(Number(e.target.value))}
             aria-label="Radar overlay opacity"
-            className="w-20 accent-cyan-400"
+            className="w-24 accent-cyan-400"
           />
         </label>
       </div>
@@ -737,6 +742,7 @@ function WeatherRadarInner({
           showRainFx={showRainFx}
           playing={playing}
           speedMultiplier={SPEEDS[speedIdx].mult}
+          opacity={opacity}
         />
 
         {/* Intensity Legend */}

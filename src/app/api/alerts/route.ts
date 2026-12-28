@@ -13,7 +13,7 @@ const SEVERITY_RANK: Record<GlobalAlert["severity"], number> = {
   advisory: 2,
 };
 
-const REFRESH_INTERVAL_SEC = 120;
+const REFRESH_INTERVAL_SEC = 20;
 const PAGE_SIZE = 20;
 const NO_STORE_HEADERS = { "Cache-Control": "no-store, max-age=0" };
 
@@ -91,7 +91,7 @@ export async function GET(req: NextRequest) {
     // 2. UN/EC GDACS Official Global Disaster Alerts (Red/Orange/Green across EQ, TC, FL, VO, WF, DR)
     alerts.push(...gdacsEnv.data);
 
-    // 3. Open-Meteo Air Quality alerts across the 16 global reference hubs (US AQI > 150)
+    // 3. Open-Meteo Air Quality alerts across the 48 global reference cities (US AQI > 150)
     const aqHubs = hubsEnv.data
       .filter((h) => h.usAqi !== null && h.usAqi > 150)
       .sort((a, b) => (b.usAqi ?? 0) - (a.usAqi ?? 0))
@@ -252,8 +252,8 @@ export async function GET(req: NextRequest) {
     };
 
     if (activeSources.length > 0) {
-      // 90s server cache guarantees every 2-minute auto-refresh pulls fresh upstream telemetry
-      setCached(cacheKey, pool, 90 * 1000);
+      // 20s pool cache keeps auto-refresh responsive while upstream feeds protect rate limits
+      setCached(cacheKey, pool, 20 * 1000);
     }
   }
 

@@ -42,7 +42,7 @@ const PAGE_ACTIONS: ActionItem[] = [
   { id: "p-countries", label: "Countries", subtitle: "Profiles, density, UN & World Bank", href: "/countries", group: "Pages", icon: MapPin },
   { id: "p-news", label: "Live News & Events", subtitle: "RSS feeds & NASA EONET alerts", href: "/news", group: "Pages", icon: Newspaper },
   { id: "p-seismic", label: "Seismic Activity (USGS)", subtitle: "Live earthquakes & tsunami flags", href: "/news?tab=seismic", group: "Pages", icon: Radar },
-  { id: "p-weather", label: "Global Hub Weather & Radar", subtitle: "16 hubs, moving clouds & RainViewer", href: "/weather", group: "Pages", icon: CloudSun },
+  { id: "p-weather", label: "Global Hub Weather & Radar", subtitle: "48 world cities, moving clouds & RainViewer", href: "/weather", group: "Pages", icon: CloudSun },
   { id: "p-compare", label: "Compare Locations", subtitle: "Geodesic route, weather & flight est", href: "/compare", group: "Pages", icon: ArrowLeftRight },
   { id: "p-sat", label: "Satellites & Space", subtitle: "ISS track, NOAA Kp & launches", href: "/satellites", group: "Pages", icon: Orbit },
   { id: "p-analytics", label: "Analytics Center", subtitle: "Any-country CO₂/GDP charts & CSV", href: "/analytics", group: "Pages", icon: BarChart3 },

@@ -102,14 +102,14 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(dialog).toBeHidden();
   });
 
-  test("dashboard shows world clocks, seismic/solar KPIs, map toggle, and 16-hub weather", async ({ page, request }) => {
+  test("dashboard shows world clocks, seismic/solar KPIs, map toggle, and 48-city weather", async ({ page, request }) => {
     const sw = await request.get("/api/space?only=weather");
     expect(sw.status()).toBe(200);
     const swJson = await sw.json();
     expect(swJson.meta?.source).toContain("NOAA");
 
     await page.goto("/dashboard");
-    await expect(page.getByText(/Auto-refresh: 2m/i)).toBeVisible();
+    await expect(page.getByText(/Auto-refresh: 20s/i)).toBeVisible();
     await expect(page.getByRole("heading", { name: /Live Alerts & Breaking Signals/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Briefing \.MD/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /Briefing JSON/i })).toBeVisible();
@@ -119,11 +119,18 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByText(/Earthquakes \(M2\.5\+ 24h\)/i)).toBeVisible();
     await expect(page.getByText("Solar Kp Index")).toBeVisible();
     await expect(page.getByRole("link", { name: "Live Radar", exact: true })).toBeVisible();
-    await expect(page.getByRole("link", { name: /All 16 Hubs/i })).toBeVisible();
+    await expect(page.getByRole("link", { name: /All 48 Cities/i })).toBeVisible();
     const seismicToggle = page.getByRole("button", { name: /^Seismic \(/i });
     await seismicToggle.click();
     await expect(seismicToggle).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("heading", { name: /Live Global Earthquakes/i })).toBeVisible();
+    // Clicking a seismic card zooms the map and opens the epicenter details panel
+    const firstQuakeBtn = page.locator('[aria-label="Recent seismic epicenters"] button').first();
+    if (await firstQuakeBtn.isVisible()) {
+      await firstQuakeBtn.click();
+      await expect(page.getByRole("button", { name: /Reset Zoom/i })).toBeVisible();
+      await expect(page.getByRole("link", { name: /USGS Report/i })).toBeVisible();
+    }
   });
 
   test("news page supports tab URL sync, Saved Only, Refresh, and seismic table", async ({ page, request }) => {
@@ -137,7 +144,7 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     expect(Array.isArray(indiaJson.data)).toBe(true);
 
     await page.goto("/news");
-    await expect(page.getByText(/Auto-refresh: 2m/i)).toBeVisible();
+    await expect(page.getByText(/Auto-refresh: 20s/i)).toBeVisible();
     await expect(page.getByRole("button", { name: /Refresh/i })).toBeVisible();
     await expect(page.getByRole("group", { name: /Filter news by region/i })).toBeVisible();
     await expect(page.getByLabel("Filter by publisher source")).toBeVisible();
@@ -185,6 +192,11 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("button", { name: "Wind", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Rain FX", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Sat Precip", exact: true })).toBeVisible();
+    const opacitySlider = page.getByLabel("Radar overlay opacity");
+    await expect(opacitySlider).toHaveAttribute("min", "0");
+    await expect(opacitySlider).toHaveAttribute("max", "1");
+    await opacitySlider.fill("0.25");
+    await expect(page.getByText("Opacity 25%")).toBeVisible();
     // Zoom in repeatedly and confirm RainViewer tiles never exceed native zoom 7
     const zoomIn = page.locator(".maplibregl-ctrl-zoom-in");
     if (await zoomIn.isVisible()) {
@@ -277,7 +289,7 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     expect(typeof json.totalAlerts).toBe("number");
     expect(typeof json.totalPages).toBe("number");
     expect(Array.isArray(json.latestNews)).toBe(true);
-    expect(json.refreshIntervalSec).toBe(120);
+    expect(json.refreshIntervalSec).toBe(20);
     expect(typeof json.meta?.source).toBe("string");
 
     if (json.totalPages > 1) {
@@ -295,7 +307,7 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await bell.click();
     const drawer = page.getByRole("dialog", { name: /Global Alert Center/i });
     await expect(drawer).toBeVisible();
-    await expect(drawer.getByText(/Auto-refresh: 2m/i)).toBeVisible();
+    await expect(drawer.getByText(/Auto-refresh: 20s/i)).toBeVisible();
     await expect(drawer.getByRole("tab", { name: /Active Alerts/i })).toHaveAttribute("aria-selected", "true");
     await expect(drawer.getByRole("button", { name: /All \(/i })).toBeVisible();
     await expect(drawer.getByRole("button", { name: "MD", exact: true })).toBeVisible();

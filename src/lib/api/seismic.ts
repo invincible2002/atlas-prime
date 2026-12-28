@@ -61,8 +61,8 @@ export async function getEarthquakes(
         };
       })
       .filter((e): e is EarthquakeEvent => e !== null)
-      .sort((a, b) => b.magnitude - a.magnitude)
-      .slice(0, 80);
+      .sort((a, b) => Date.parse(b.time) - Date.parse(a.time))
+      .slice(0, 150);
 
     const envelope: ApiEnvelope<EarthquakeEvent[]> = {
       data: items,
@@ -71,10 +71,10 @@ export async function getEarthquakes(
         source: "USGS Earthquake Hazards Program",
         sourceUrl: "https://earthquake.usgs.gov",
         fetchedAt: new Date().toISOString(),
-        note: `${items.length} seismic events (M${safeMag === "all" ? " all" : safeMag}+, past ${safePeriod}).`,
+        note: `${items.length} seismic events (M${safeMag === "all" ? " all" : safeMag}+, past ${safePeriod}, newest first).`,
       },
     };
-    setCached(cacheKey, envelope, 90 * 1000);
+    setCached(cacheKey, envelope, 20 * 1000);
     return envelope;
   } catch (err) {
     return {

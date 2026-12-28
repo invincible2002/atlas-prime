@@ -12,6 +12,7 @@ interface AtmosphericOverlayProps {
   showRainFx: boolean;
   playing: boolean;
   speedMultiplier: number;
+  opacity?: number;
 }
 
 interface SampledWeather {
@@ -115,6 +116,7 @@ export function AtmosphericOverlay({
   showRainFx,
   playing,
   speedMultiplier,
+  opacity = 1,
 }: AtmosphericOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef({
@@ -381,7 +383,8 @@ export function AtmosphericOverlay({
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-[5] h-full w-full"
+      style={{ opacity }}
+      className="pointer-events-none absolute inset-0 z-[5] h-full w-full transition-opacity duration-100"
     />
   );
 }

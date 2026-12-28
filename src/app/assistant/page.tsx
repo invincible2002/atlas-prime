@@ -40,7 +40,7 @@ const WELCOME_MSG: AssistantMessage = {
   role: "assistant",
   mode: "DATA_MODE",
   content:
-    "Welcome to the ATLAS PRIME Intelligence Analyst. Ask about any country (including CO₂ & live AQI), earthquakes and tsunami alerts, NOAA solar wind & aurora forecasts, 16-hub weather extremes, ISS telemetry, NASA natural events, or verified news.\n\nEvery answer cites its upstream source and clearly communicates uncertainty.",
+    "Welcome to the ATLAS PRIME Intelligence Analyst. Ask about any country (including CO₂ & live AQI), earthquakes and tsunami alerts, NOAA solar wind & aurora forecasts, 48-city global weather extremes, ISS telemetry, NASA natural events, or verified news.\n\nEvery answer cites its upstream source and clearly communicates uncertainty.",
   citations: [],
   createdAt: new Date(0).toISOString(),
 };

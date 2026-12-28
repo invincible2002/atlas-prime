@@ -14,6 +14,7 @@ import {
   FileText,
   Flame,
   Globe2,
+  MapPin,
   Newspaper,
   Orbit,
   Printer,
@@ -24,6 +25,7 @@ import {
   Sun,
   Users,
   Wind,
+  X,
 } from "lucide-react";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { WorldClockBar } from "@/components/layout/WorldClockBar";
@@ -51,7 +53,8 @@ import type {
 } from "@/types";
 
 const FEATURED_HUB_IDS = ["new-delhi", "london", "new-york", "tokyo", "sydney", "singapore"];
-const REFRESH_INTERVAL_MS = 2 * 60_000; // Strict 2-minute live sync across command center
+const REFRESH_INTERVAL_MS = 20_000; // 20-second live sync across command center
+const DEFAULT_MAP_VIEW: { center: [number, number]; zoom: number } = { center: [10, 20], zoom: 1.35 };
 
 function aqiChipClass(aqi: number | null): string {
   if (aqi === null) return "border-white/10 text-slate-400";
@@ -86,6 +89,9 @@ function AlertDomainIcon({ domain }: { domain: GlobalAlert["domain"] }) {
 
 export default function DashboardPage() {
   const [mapLayer, setMapLayer] = useState<"events" | "seismic">("events");
+  const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
+  const [selectedQuakeId, setSelectedQuakeId] = useState<string | null>(null);
+  const [mapView, setMapView] = useState<{ center: [number, number]; zoom: number }>(DEFAULT_MAP_VIEW);
   const forceFreshRef = useRef(false);
 
   const { data: countriesEnv, isLoading: loadingCountries } = useQuery<ApiEnvelope<CountrySummary[]>>({
@@ -106,7 +112,7 @@ export default function DashboardPage() {
       const url = fresh ? "/api/alerts?fresh=1" : "/api/alerts";
       return (await fetch(url, { cache: "no-store" })).json();
     },
-    staleTime: 60_000,
+    staleTime: 10_000,
     refetchInterval: REFRESH_INTERVAL_MS,
     refetchOnWindowFocus: true,
   });
@@ -124,7 +130,7 @@ export default function DashboardPage() {
       const url = forceFreshRef.current ? "/api/news?fresh=1" : "/api/news";
       return (await fetch(url, { cache: "no-store" })).json();
     },
-    staleTime: 60_000,
+    staleTime: 10_000,
     refetchInterval: REFRESH_INTERVAL_MS,
     refetchOnWindowFocus: true,
   });
@@ -141,7 +147,7 @@ export default function DashboardPage() {
         : "/api/seismic?mag=2.5&period=day";
       return (await fetch(url, { cache: "no-store" })).json();
     },
-    staleTime: 60_000,
+    staleTime: 10_000,
     refetchInterval: REFRESH_INTERVAL_MS,
     refetchOnWindowFocus: true,
   });
@@ -159,7 +165,7 @@ export default function DashboardPage() {
   } = useQuery<ApiEnvelope<SpaceWeatherSummary | null>>({
     queryKey: ["dashboard-space-weather"],
     queryFn: async () => (await fetch("/api/space?only=weather", { cache: "no-store" })).json(),
-    staleTime: 60_000,
+    staleTime: 10_000,
     refetchInterval: REFRESH_INTERVAL_MS,
     refetchOnWindowFocus: true,
   });
@@ -171,8 +177,8 @@ export default function DashboardPage() {
   } = useQuery<ApiEnvelope<GlobalHubWeather[]>>({
     queryKey: ["global-weather-hubs"],
     queryFn: async () => (await fetch("/api/weather/hubs", { cache: "no-store" })).json(),
-    staleTime: 60_000,
-    refetchInterval: REFRESH_INTERVAL_MS,
+    staleTime: 5 * 60_000,
+    refetchInterval: 5 * 60_000,
     refetchOnWindowFocus: true,
   });
 
@@ -288,6 +294,39 @@ export default function DashboardPage() {
     [quakes]
   );
 
+  const maxQuakeMag = useMemo(
+    () => quakes.reduce((max, q) => Math.max(max, q.magnitude), 0),
+    [quakes]
+  );
+
+  const selectedEvent = useMemo(
+    () => (selectedEventId ? events.find((e) => e.id === selectedEventId) ?? null : null),
+    [events, selectedEventId]
+  );
+
+  const selectedQuake = useMemo(
+    () => (selectedQuakeId ? quakes.find((q) => q.id === selectedQuakeId) ?? null : null),
+    [quakes, selectedQuakeId]
+  );
+
+  const focusEvent = (ev: NaturalEvent) => {
+    setSelectedQuakeId(null);
+    setSelectedEventId(ev.id);
+    setMapView({ center: [ev.lng, ev.lat], zoom: 5.5 });
+  };
+
+  const focusQuake = (q: EarthquakeEvent) => {
+    setSelectedEventId(null);
+    setSelectedQuakeId(q.id);
+    setMapView({ center: [q.lng, q.lat], zoom: 6 });
+  };
+
+  const resetMapView = () => {
+    setSelectedEventId(null);
+    setSelectedQuakeId(null);
+    setMapView(DEFAULT_MAP_VIEW);
+  };
+
   const exportBriefing = (format: "md" | "json") => {
     const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
     const input = {
@@ -330,12 +369,12 @@ export default function DashboardPage() {
             Global Intelligence Dashboard
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Unified real-time telemetry, seismic monitoring, NOAA space weather, 16-hub climate data, and verified India &amp; global news feeds.
+            Unified real-time telemetry, seismic monitoring, NOAA space weather, 48-city climate data, and verified India &amp; global news feeds.
           </p>
           <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] text-cyan-200">
             <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span aria-live="polite">
-              Auto-refresh: 2m · Next sync {countdownLabel}
+              Auto-refresh: 20s · Next sync {countdownLabel}
               {lastUpdatedLabel ? ` · Updated ${lastUpdatedLabel}` : ""}
             </span>
           </div>
@@ -542,7 +581,7 @@ export default function DashboardPage() {
           <div className="mt-2">
             <ProvenanceBadge
               status={quakesEnv?.meta.status ?? "SAMPLE"}
-              source={quakes[0] ? `Max M${quakes[0].magnitude.toFixed(1)}` : "USGS"}
+              source={quakes.length > 0 ? `Max M${maxQuakeMag.toFixed(1)}` : "USGS"}
             />
           </div>
         </Link>
@@ -587,63 +626,211 @@ export default function DashboardPage() {
               </h2>
               <p className="text-xs text-slate-400">
                 {mapLayer === "events"
-                  ? "Wildfires, storms, volcanic & ice events via NASA EONET v3"
-                  : "Real-time seismic epicenters from USGS Earthquake Hazards Program"}
+                  ? "Wildfires, storms, volcanic & ice events via NASA EONET v3 · Click any dot or card to zoom"
+                  : "Real-time seismic epicenters from USGS Earthquake Hazards Program · Click any dot or card to zoom"}
               </p>
             </div>
-            <div className="no-print inline-flex rounded-lg border border-white/12 bg-[#050c1a] p-0.5 text-[11px] font-mono">
-              <button
-                type="button"
-                onClick={() => setMapLayer("events")}
-                aria-pressed={mapLayer === "events"}
-                className={cn(
-                  "rounded-md px-2.5 py-1 transition",
-                  mapLayer === "events" ? "bg-rose-500/20 text-rose-200" : "text-slate-400 hover:text-white"
-                )}
-              >
-                Events ({events.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setMapLayer("seismic")}
-                aria-pressed={mapLayer === "seismic"}
-                className={cn(
-                  "rounded-md px-2.5 py-1 transition",
-                  mapLayer === "seismic" ? "bg-orange-500/20 text-orange-200" : "text-slate-400 hover:text-white"
-                )}
-              >
-                Seismic ({quakes.length})
-              </button>
+            <div className="no-print flex flex-wrap items-center gap-2">
+              {(selectedEvent || selectedQuake || mapView.zoom > 2) && (
+                <button
+                  type="button"
+                  onClick={resetMapView}
+                  className="inline-flex items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-mono text-cyan-200 hover:bg-cyan-500/20"
+                >
+                  Reset Zoom
+                </button>
+              )}
+              <div className="inline-flex rounded-lg border border-white/12 bg-[#050c1a] p-0.5 text-[11px] font-mono">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMapLayer("events");
+                    setSelectedQuakeId(null);
+                  }}
+                  aria-pressed={mapLayer === "events"}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 transition",
+                    mapLayer === "events" ? "bg-rose-500/20 text-rose-200" : "text-slate-400 hover:text-white"
+                  )}
+                >
+                  Events ({events.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMapLayer("seismic");
+                    setSelectedEventId(null);
+                  }}
+                  aria-pressed={mapLayer === "seismic"}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 transition",
+                    mapLayer === "seismic" ? "bg-orange-500/20 text-orange-200" : "text-slate-400 hover:text-white"
+                  )}
+                >
+                  Seismic ({quakes.length})
+                </button>
+              </div>
             </div>
           </div>
 
           <WorldMap
             markers={mapLayer === "events" ? eventMarkers : seismicMarkers}
-            height="320px"
+            center={mapView.center}
+            zoom={mapView.zoom}
+            zoomOnMarkerClick
+            markerClickZoom={mapLayer === "seismic" ? 6 : 5.5}
+            height="340px"
+            onSelectMarker={(m) => {
+              if (mapLayer === "events") {
+                const ev = events.find((item) => item.id === m.id);
+                if (ev) focusEvent(ev);
+              } else {
+                const q = quakes.find((item) => item.id === m.id);
+                if (q) focusQuake(q);
+              }
+            }}
           />
 
-          {mapLayer === "events" && events.length > 0 ? (
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {events.slice(0, 4).map((e) => (
-                <li key={e.id} className="rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2">
-                  <p className="text-xs font-medium text-white truncate">{e.title}</p>
-                  <p className="text-[11px] font-mono text-slate-400">
-                    {e.category} · {formatRelativeTime(e.date)}
+          {/* Selected Dot Info Inspector */}
+          {selectedEvent && (
+            <div className="rounded-xl border border-rose-400/40 bg-rose-500/[0.08] p-3.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-rose-200 uppercase">
+                    <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>{selectedEvent.category}</span>
+                    <span>· {formatCoords(selectedEvent.lat, selectedEvent.lng)}</span>
+                  </div>
+                  <p className="mt-1 text-sm font-semibold text-white">{selectedEvent.title}</p>
+                  <p className="mt-0.5 text-[11px] font-mono text-slate-300">
+                    Updated {formatRelativeTime(selectedEvent.date)} ({new Date(selectedEvent.date).toUTCString()})
+                    {selectedEvent.magnitudeValue !== null && selectedEvent.magnitudeValue !== undefined
+                      ? ` · ${selectedEvent.magnitudeValue} ${selectedEvent.magnitudeUnit ?? ""}`
+                      : ""}
                   </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetMapView}
+                  aria-label="Close event details"
+                  className="rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white shrink-0"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-3 text-xs font-medium">
+                <Link
+                  href={`/globe?lat=${selectedEvent.lat}&lng=${selectedEvent.lng}&name=${encodeURIComponent(selectedEvent.title)}`}
+                  className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
+                >
+                  Open in 3D Globe <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </Link>
+                {selectedEvent.sourceUrl && (
+                  <a
+                    href={selectedEvent.sourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-slate-200 hover:text-white"
+                  >
+                    NASA Source <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
+          {selectedQuake && (
+            <div className="rounded-xl border border-orange-400/45 bg-orange-500/[0.09] p-3.5 space-y-2">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-mono text-orange-200 uppercase">
+                    <Activity className="h-3 w-3 shrink-0" aria-hidden="true" />
+                    <span>M {selectedQuake.magnitude.toFixed(1)}</span>
+                    <span>· Depth {selectedQuake.depthKm.toFixed(1)} km</span>
+                    <span>· {formatCoords(selectedQuake.lat, selectedQuake.lng)}</span>
+                    {selectedQuake.tsunami && (
+                      <span className="rounded border border-rose-400/50 bg-rose-500/20 px-1.5 py-0.5 text-rose-100">
+                        Tsunami Alert
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 text-sm font-semibold text-white">{selectedQuake.place}</p>
+                  <p className="mt-0.5 text-[11px] font-mono text-slate-300">
+                    {formatRelativeTime(selectedQuake.time)} ({new Date(selectedQuake.time).toUTCString()})
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetMapView}
+                  aria-label="Close earthquake details"
+                  className="rounded p-1 text-slate-300 hover:bg-white/10 hover:text-white shrink-0"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-3 text-xs font-medium">
+                <Link
+                  href={`/globe?lat=${selectedQuake.lat}&lng=${selectedQuake.lng}&name=${encodeURIComponent(selectedQuake.place)}`}
+                  className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
+                >
+                  Open in 3D Globe <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                </Link>
+                <a
+                  href={selectedQuake.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-slate-200 hover:text-white"
+                >
+                  USGS Report <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+                </a>
+              </div>
+            </div>
+          )}
+
+          {mapLayer === "events" && events.length > 0 ? (
+            <ul aria-label="Recent geographic events" className="grid gap-2 sm:grid-cols-2">
+              {events.slice(0, 6).map((e) => (
+                <li key={e.id}>
+                  <button
+                    type="button"
+                    onClick={() => focusEvent(e)}
+                    className={cn(
+                      "w-full text-left rounded-lg border px-3 py-2 transition hover:border-rose-400/50 hover:bg-rose-500/[0.08]",
+                      selectedEventId === e.id
+                        ? "border-rose-400/60 bg-rose-500/[0.12]"
+                        : "border-white/[0.08] bg-white/[0.02]"
+                    )}
+                  >
+                    <p className="text-xs font-medium text-white truncate">{e.title}</p>
+                    <p className="text-[11px] font-mono text-slate-400">
+                      {e.category} · {formatRelativeTime(e.date)}
+                    </p>
+                  </button>
                 </li>
               ))}
             </ul>
           ) : mapLayer === "seismic" && quakes.length > 0 ? (
-            <ul className="grid gap-2 sm:grid-cols-2">
-              {quakes.slice(0, 4).map((q) => (
-                <li key={q.id} className="rounded-lg border border-white/[0.08] bg-white/[0.02] px-3 py-2">
-                  <p className="text-xs font-medium text-white truncate">
-                    <span className="font-mono text-orange-300 mr-1.5">M {q.magnitude.toFixed(1)}</span>
-                    {q.place}
-                  </p>
-                  <p className="text-[11px] font-mono text-slate-400">
-                    Depth {q.depthKm} km · {formatRelativeTime(q.time)}
-                  </p>
+            <ul aria-label="Recent seismic epicenters" className="grid gap-2 sm:grid-cols-2">
+              {quakes.slice(0, 6).map((q) => (
+                <li key={q.id}>
+                  <button
+                    type="button"
+                    onClick={() => focusQuake(q)}
+                    className={cn(
+                      "w-full text-left rounded-lg border px-3 py-2 transition hover:border-orange-400/50 hover:bg-orange-500/[0.08]",
+                      selectedQuakeId === q.id
+                        ? "border-orange-400/60 bg-orange-500/[0.12]"
+                        : "border-white/[0.08] bg-white/[0.02]"
+                    )}
+                  >
+                    <p className="text-xs font-medium text-white truncate">
+                      <span className="font-mono text-orange-300 mr-1.5">M {q.magnitude.toFixed(1)}</span>
+                      {q.place}
+                    </p>
+                    <p className="text-[11px] font-mono text-slate-400">
+                      Depth {q.depthKm} km · {formatRelativeTime(q.time)}
+                    </p>
+                  </button>
                 </li>
               ))}
             </ul>
@@ -674,7 +861,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Global Hub Weather (Batch 16-hub API) + Latest News */}
+      {/* Global Hub Weather (48 major world cities API) + Latest News */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-5 glass-panel rounded-2xl p-5 space-y-4">
           <div className="flex items-center justify-between">
@@ -694,7 +881,7 @@ export default function DashboardPage() {
               )}
             </div>
             <Link href="/weather" className="no-print text-xs text-cyan-300 hover:text-cyan-200 shrink-0">
-              All 16 Hubs →
+              All {allHubs.length || 48} Cities →
             </Link>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -719,7 +906,7 @@ export default function DashboardPage() {
               </Link>
             ))}
             {!hubsEnv && (
-              <p className="text-xs text-slate-400 col-span-2">Loading live Open-Meteo hub network…</p>
+              <p className="text-xs text-slate-400 col-span-2">Loading live Open-Meteo city network…</p>
             )}
           </div>
         </div>
@@ -790,7 +977,7 @@ export default function DashboardPage() {
           <ProvenanceBadge status={quakesEnv?.meta.status ?? "SAMPLE"} source="USGS Seismic" />
           <ProvenanceBadge status={alertsEnv?.meta.status ?? "SAMPLE"} source="UN/EC GDACS" />
           <ProvenanceBadge status={spaceWeatherEnv?.meta.status ?? "SAMPLE"} source="NOAA SWPC" />
-          <ProvenanceBadge status={hubsEnv?.meta.status ?? "SAMPLE"} source="Open-Meteo 16-Hubs" />
+          <ProvenanceBadge status={hubsEnv?.meta.status ?? "SAMPLE"} source="Open-Meteo 48-Cities" />
           <ProvenanceBadge status={newsBundle?.news.meta.status ?? "SAMPLE"} source="24 Verified RSS" />
           <ProvenanceBadge status={issEnv?.meta.status ?? "SAMPLE"} source="WhereTheISS" />
         </div>

@@ -27,7 +27,7 @@ import { fetchSyncedBookmarks, getLocalBookmarks, toggleBookmarkArticle } from "
 import { cn } from "@/lib/utilities/cn";
 import type { ApiEnvelope, EarthquakeEvent, NaturalEvent, NewsItem } from "@/types";
 
-const REFRESH_INTERVAL_MS = 2 * 60_000; // Strict 2-minute auto-refresh
+const REFRESH_INTERVAL_MS = 20_000; // 20-second live auto-refresh
 
 function NewsContent() {
   const sp = useSearchParams();
@@ -98,7 +98,7 @@ function NewsContent() {
       if (fresh) qs.set("fresh", "1");
       return (await fetch(`/api/news?${qs.toString()}`, { cache: "no-store" })).json();
     },
-    staleTime: 60_000,
+    staleTime: 10_000,
     refetchInterval: REFRESH_INTERVAL_MS,
     refetchOnWindowFocus: true,
   });
@@ -118,7 +118,7 @@ function NewsContent() {
       if (fresh) qs.set("fresh", "1");
       return (await fetch(`/api/seismic?${qs.toString()}`, { cache: "no-store" })).json();
     },
-    staleTime: 60_000,
+    staleTime: 10_000,
     refetchInterval: REFRESH_INTERVAL_MS,
     refetchOnWindowFocus: true,
   });
@@ -225,7 +225,7 @@ function NewsContent() {
           >
             <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span>
-              Auto-refresh: 2m · Next sync {countdownLabel}
+              Auto-refresh: 20s · Next sync {countdownLabel}
               {lastUpdatedLabel ? ` · Updated ${lastUpdatedLabel}` : ""}
             </span>
           </span>

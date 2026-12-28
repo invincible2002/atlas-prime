@@ -21,7 +21,7 @@ export function useAutoRefreshCountdown(
 
   if (nowMs === null || dataUpdatedAt <= 0) {
     return {
-      countdownLabel: isFetching ? "Syncing…" : "Auto 2m",
+      countdownLabel: isFetching ? "Syncing…" : "Auto 20s",
       lastUpdatedLabel: null as string | null,
     };
   }

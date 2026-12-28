@@ -369,7 +369,7 @@ export async function getSpaceWeather(): Promise<ApiEnvelope<SpaceWeatherSummary
       },
     };
     if (hasAny) {
-      setCached(cacheKey, envelope, 90 * 1000);
+      setCached(cacheKey, envelope, 20 * 1000);
     }
     return envelope;
   } catch (err) {

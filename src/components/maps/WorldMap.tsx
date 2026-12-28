@@ -38,6 +38,8 @@ interface WorldMapProps {
   className?: string;
   showOrbitTrack?: Array<[number, number]>;
   routeSegments?: Array<Array<[number, number]>>;
+  zoomOnMarkerClick?: boolean;
+  markerClickZoom?: number;
 }
 
 function escapeHtml(text: string): string {
@@ -55,6 +57,8 @@ function WorldMapInner({
   className = "",
   showOrbitTrack,
   routeSegments,
+  zoomOnMarkerClick = false,
+  markerClickZoom = 5.5,
 }: WorldMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -113,7 +117,7 @@ function WorldMapInner({
       center,
       zoom,
       minZoom: 1,
-      maxZoom: 8,
+      maxZoom: 10,
       attributionControl: false,
     });
 
@@ -184,8 +188,8 @@ function WorldMapInner({
       const el = document.createElement("button");
       el.type = "button";
       el.setAttribute("aria-label", m.label);
-      el.style.width = "12px";
-      el.style.height = "12px";
+      el.style.width = "13px";
+      el.style.height = "13px";
       el.style.borderRadius = "9999px";
       el.style.border = "2px solid #03060d";
       el.style.backgroundColor = m.color ?? "#22d3ee";
@@ -193,15 +197,23 @@ function WorldMapInner({
       el.style.cursor = "pointer";
 
       const popupHtml = `
-        <div style="min-width:140px">
-          <div style="font-size:12px;font-weight:600;color:#f0f6ff">${m.label.replace(/</g, "&lt;")}</div>
-          ${m.sublabel ? `<div style="font-size:11px;color:#94a9c9;margin-top:2px">${m.sublabel.replace(/</g, "&lt;")}</div>` : ""}
+        <div style="min-width:165px">
+          <div style="font-size:12px;font-weight:700;color:#f0f6ff;line-height:1.3">${escapeHtml(m.label)}</div>
+          ${m.sublabel ? `<div style="font-size:11px;color:#94a9c9;margin-top:3px">${escapeHtml(m.sublabel)}</div>` : ""}
+          <div style="font-size:10px;color:#67e8f9;margin-top:4px;font-family:monospace">${m.lat.toFixed(3)}°, ${m.lng.toFixed(3)}°</div>
         </div>
       `;
 
       const popup = new maplibregl.Popup({ offset: 14, closeButton: false }).setHTML(popupHtml);
 
       el.addEventListener("click", () => {
+        if (zoomOnMarkerClick) {
+          map.flyTo({
+            center: [m.lng, m.lat],
+            zoom: Math.max(map.getZoom(), markerClickZoom),
+            duration: 850,
+          });
+        }
         onSelectMarker?.(m);
       });
 
@@ -211,13 +223,21 @@ function WorldMapInner({
         .addTo(map);
       markerObjsRef.current.push(markerObj);
     });
-  }, [markers, onSelectMarker]);
+  }, [markers, onSelectMarker, zoomOnMarkerClick, markerClickZoom]);
+
+  const centerLng = center[0];
+  const centerLat = center[1];
+  const hasMountedCameraRef = useRef(false);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    map.easeTo({ center, zoom, duration: 700 });
-  }, [center, zoom]);
+    if (!hasMountedCameraRef.current) {
+      hasMountedCameraRef.current = true;
+      return;
+    }
+    map.flyTo({ center: [centerLng, centerLat], zoom, duration: 750 });
+  }, [centerLng, centerLat, zoom]);
 
   useEffect(() => {
     const map = mapRef.current;

@@ -251,7 +251,7 @@ function WeatherContent() {
             Global Hub Weather &amp; Live Radar
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Real-time telemetry across 16 global hubs, multi-palette animated precipitation radar, air quality alerts, and precision forecasts.
+            Real-time telemetry across 48 major world cities across 5 continents, multi-palette animated precipitation radar, air quality alerts, and precision forecasts.
           </p>
         </div>
 
@@ -701,22 +701,29 @@ function WeatherContent() {
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">
-            {REGIONS.map((reg) => (
-              <button
-                key={reg}
-                type="button"
-                onClick={() => setHubRegion(reg)}
-                aria-pressed={hubRegion === reg}
-                className={cn(
-                  "rounded-lg border px-2.5 py-1 text-xs transition",
-                  hubRegion === reg
-                    ? "border-cyan-400/55 bg-cyan-400/15 text-cyan-200"
-                    : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
-                )}
-              >
-                {reg}
-              </button>
-            ))}
+            {REGIONS.map((reg) => {
+              const count =
+                reg === "All"
+                  ? hubs.length
+                  : hubs.filter((h) => h.region === reg).length;
+              return (
+                <button
+                  key={reg}
+                  type="button"
+                  onClick={() => setHubRegion(reg)}
+                  aria-pressed={hubRegion === reg}
+                  className={cn(
+                    "rounded-lg border px-2.5 py-1 text-xs transition",
+                    hubRegion === reg
+                      ? "border-cyan-400/55 bg-cyan-400/15 text-cyan-200"
+                      : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+                  )}
+                >
+                  {reg}
+                  {hubs.length > 0 ? ` (${count})` : ""}
+                </button>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap gap-1.5 font-mono text-[11px]">
@@ -749,7 +756,7 @@ function WeatherContent() {
 
         {loadingHubs ? (
           <div className="glass-panel rounded-2xl p-10 text-center text-sm text-slate-400">
-            Fetching batch telemetry across 16 global hubs…
+            Fetching batch telemetry across 48 major world cities in 5 continents…
           </div>
         ) : filteredHubs.length === 0 ? (
           <div className="glass-panel rounded-2xl p-10 text-center text-sm text-slate-400">

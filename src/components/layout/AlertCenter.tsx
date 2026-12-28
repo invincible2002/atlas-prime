@@ -36,7 +36,7 @@ import type { AlertsResponse, GlobalAlert } from "@/types";
 type SeverityFilter = "all" | GlobalAlert["severity"];
 type DrawerTab = "alerts" | "news";
 
-const REFRESH_INTERVAL_MS = 2 * 60_000; // Strict 2-minute auto-refresh
+const REFRESH_INTERVAL_MS = 20_000; // 20-second live auto-refresh
 
 const SEVERITY_STYLES: Record<
   GlobalAlert["severity"],
@@ -88,7 +88,7 @@ export function AlertCenter() {
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("alerts");
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
 
-  // Batch rotation refs so every 2-minute sync pulls fresh upstream data and rotates to the next 20 alerts
+  // Batch rotation refs so every 20-second sync pulls fresh upstream data and rotates to the next 20 alerts
   const pendingPageRef = useRef<number | null>(null);
   const forceFreshRef = useRef(false);
   const lastFetchedAtRef = useRef<string | null>(null);
@@ -114,7 +114,7 @@ export function AlertCenter() {
         targetPage = pendingPageRef.current;
         pendingPageRef.current = null;
       } else if (initialFetchDoneRef.current) {
-        // Automatic 2-minute refresh: advance to next batch of 20 verified alerts + pin any newly arrived ones
+        // Automatic 20-second refresh: advance to next batch of 20 verified alerts + pin any newly arrived ones
         const { page, totalPages } = currentMetaRef.current;
         targetPage = totalPages > 1 ? (page + 1) % totalPages : 0;
         qs.set("fresh", "1");
@@ -140,7 +140,7 @@ export function AlertCenter() {
       }
       return json;
     },
-    staleTime: 60_000,
+    staleTime: 10_000,
     refetchInterval: REFRESH_INTERVAL_MS,
     refetchOnWindowFocus: true,
   });
@@ -262,7 +262,7 @@ export function AlertCenter() {
                   <p className="mt-1 inline-flex items-center gap-1.5 font-mono text-[10px] text-cyan-300/90">
                     <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
                     <span>
-                      Auto-refresh: 2m · Next 20 in {countdownLabel}
+                      Auto-refresh: 20s · Next 20 in {countdownLabel}
                       {lastUpdatedLabel ? ` · ${lastUpdatedLabel}` : ""}
                     </span>
                   </p>

@@ -1,16 +1,19 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fetchWithTimeout } from "@/lib/api/http";
 
-const NAMESPACE = process.env.VISITOR_COUNTER_NAMESPACE || "atlas-prime-invincible2002";
+// Fresh counter namespace so count starts accurately from 1 on the first new visit
+const NAMESPACE = process.env.VISITOR_COUNTER_NAMESPACE || "atlas-prime-live-v2";
 const KEY = "visits";
-const LOCAL_FILE = join(tmpdir(), "atlas-prime-visitors.json");
+const COOKIE_NAME = "atlas_prime_visitor_v2";
+const LOCAL_FILE = join(tmpdir(), "atlas-prime-visitors-v2.json");
 
 interface VisitorPayload {
   count: number | null;
   source: "supabase" | "abacus" | "local" | "unavailable";
+  incremented?: boolean;
   updatedAt: string;
 }
 
@@ -108,19 +111,19 @@ async function resolveVisitors(increment: boolean): Promise<VisitorPayload> {
   // 1. Supabase Postgres (preferred when configured)
   const sb = await querySupabase(increment);
   if (sb !== null) {
-    return { count: sb, source: "supabase", updatedAt };
+    return { count: sb, source: "supabase", incremented: increment, updatedAt };
   }
 
   // 2. Zero-config persistent counter API (works across Vercel serverless cold starts)
   const ab = await queryAbacus(increment);
   if (ab !== null) {
-    return { count: ab, source: "abacus", updatedAt };
+    return { count: ab, source: "abacus", incremented: increment, updatedAt };
   }
 
   // 3. Local runtime file fallback
   const localCurrent = readLocalCount();
   const next = increment ? writeLocalCount(localCurrent + 1) : localCurrent;
-  return { count: next, source: "local", updatedAt };
+  return { count: next, source: "local", incremented: increment, updatedAt };
 }
 
 export async function GET() {
@@ -130,9 +133,20 @@ export async function GET() {
   });
 }
 
-export async function POST() {
-  const payload = await resolveVisitors(true);
-  return NextResponse.json(payload, {
+export async function POST(req: NextRequest) {
+  const alreadyCounted = req.cookies.get(COOKIE_NAME)?.value === "1";
+  const payload = await resolveVisitors(!alreadyCounted);
+  const res = NextResponse.json(payload, {
     headers: { "Cache-Control": "no-store, max-age=0" },
   });
+  if (!alreadyCounted && payload.count !== null) {
+    res.cookies.set(COOKIE_NAME, "1", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+    });
+  }
+  return res;
 }

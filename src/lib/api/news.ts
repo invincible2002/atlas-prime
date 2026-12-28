@@ -168,8 +168,8 @@ export async function getGlobalNews(
       },
     };
     if (merged.length > 0) {
-      // 90s TTL ensures every 2-minute client auto-refresh pulls updated RSS headlines
-      setCached(cacheKey, allEnvelope, 90 * 1000);
+      // 60s TTL protects RSS publishers during 20-second client polling while staying fresh
+      setCached(cacheKey, allEnvelope, 60 * 1000);
     }
   }
 
@@ -209,11 +209,46 @@ interface EonetResponse {
     geometry?: Array<{
       date: string;
       type: string;
-      coordinates: number[] | number[][];
+      coordinates: number[] | number[][] | number[][][];
       magnitudeValue?: number;
       magnitudeUnit?: string;
     }>;
   }>;
+}
+
+function extractEonetCoords(
+  type: string,
+  coordinates: number[] | number[][] | number[][][]
+): { lat: number; lng: number } | null {
+  if (type === "Point" && Array.isArray(coordinates) && typeof coordinates[0] === "number") {
+    const lng = Number(coordinates[0]);
+    const lat = Number(coordinates[1]);
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  }
+  if (type === "Polygon" && Array.isArray(coordinates) && Array.isArray(coordinates[0])) {
+    const ring = coordinates[0] as number[][];
+    let sumLat = 0;
+    let sumLng = 0;
+    let count = 0;
+    for (const pt of ring) {
+      if (Array.isArray(pt) && typeof pt[0] === "number" && typeof pt[1] === "number") {
+        sumLng += pt[0];
+        sumLat += pt[1];
+        count += 1;
+      }
+    }
+    if (count === 0) return null;
+    const lat = sumLat / count;
+    const lng = sumLng / count;
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  }
+  if (Array.isArray(coordinates) && Array.isArray(coordinates[0]) && typeof coordinates[0][0] === "number") {
+    const pt = coordinates[0] as number[];
+    const lng = Number(pt[0]);
+    const lat = Number(pt[1]);
+    return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+  }
+  return null;
 }
 
 export async function getNaturalEvents(limit = 40, forceFresh = false): Promise<ApiEnvelope<NaturalEvent[]>> {
@@ -233,35 +268,28 @@ export async function getNaturalEvents(limit = 40, forceFresh = false): Promise<
 
     const events: NaturalEvent[] = [];
     for (const ev of raw.events ?? []) {
-      const latest = ev.geometry?.[ev.geometry.length - 1];
-      if (!latest) continue;
-      let lng = 0;
-      let lat = 0;
-      if (latest.type === "Point" && Array.isArray(latest.coordinates)) {
-        lng = Number(latest.coordinates[0]);
-        lat = Number(latest.coordinates[1]);
-      } else if (Array.isArray(latest.coordinates) && Array.isArray(latest.coordinates[0])) {
-        const pt = latest.coordinates[0] as number[];
-        lng = Number(pt[0]);
-        lat = Number(pt[1]);
-      } else {
-        continue;
-      }
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+      const geoms = ev.geometry ?? [];
+      if (geoms.length === 0) continue;
+      const latest = geoms[geoms.length - 1];
+      const coords = extractEonetCoords(latest.type, latest.coordinates);
+      if (!coords) continue;
 
+      const parsedDate = Date.parse(latest.date);
       events.push({
         id: ev.id,
         title: ev.title,
         category: ev.categories?.[0]?.title ?? "Natural Event",
         sourceUrl: ev.sources?.[0]?.url,
-        date: latest.date,
-        lat,
-        lng,
+        date: Number.isNaN(parsedDate) ? latest.date : new Date(parsedDate).toISOString(),
+        lat: Number(coords.lat.toFixed(4)),
+        lng: Number(coords.lng.toFixed(4)),
         magnitudeValue: latest.magnitudeValue ?? null,
         magnitudeUnit: latest.magnitudeUnit ?? null,
         closed: Boolean(ev.closed),
       });
     }
+
+    events.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
 
     const envelope: ApiEnvelope<NaturalEvent[]> = {
       data: events,
@@ -270,10 +298,10 @@ export async function getNaturalEvents(limit = 40, forceFresh = false): Promise<
         source: "NASA EONET v3",
         sourceUrl: "https://eonet.gsfc.nasa.gov",
         fetchedAt: new Date().toISOString(),
-        note: `${events.length} active Earth natural events tracked.`,
+        note: `${events.length} active Earth natural events tracked (newest first).`,
       },
     };
-    setCached(cacheKey, envelope, 105 * 1000);
+    setCached(cacheKey, envelope, 45 * 1000);
     return envelope;
   } catch (err) {
     return {

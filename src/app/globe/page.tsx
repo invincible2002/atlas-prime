@@ -24,6 +24,7 @@ import {
   Orbit,
   Pause,
   Play,
+  Satellite,
   Search,
   Sparkles,
   Wind,
@@ -31,6 +32,7 @@ import {
   AlertCircle,
 } from "lucide-react";
 import { GlobeViewport } from "@/components/globe/GlobeViewport";
+import type { GlobeSurfaceMode } from "@/components/globe/EarthCanvas";
 import { DetailedMap } from "@/components/maps/DetailedMap";
 import { LocationSearchBox } from "@/components/search/LocationSearchBox";
 import { GLOBE_ARCS, GLOBE_HUBS } from "@/constants/globe";
@@ -51,6 +53,8 @@ import type {
 function GlobeExplorerInner() {
   const searchParams = useSearchParams();
   const [viewMode, setViewMode] = useState<"globe" | "street">("globe");
+  const [surfaceMode, setSurfaceMode] = useState<GlobeSurfaceMode>("atlas");
+  const [satelliteLoading, setSatelliteLoading] = useState(false);
   const [autoTransition, setAutoTransition] = useState(true);
   const [focusLocation, setFocusLocation] = useState<LocationResult | null>(null);
   const [flyingStatus, setFlyingStatus] = useState<string | null>(null);
@@ -310,10 +314,44 @@ function GlobeExplorerInner() {
         {/* Globe Layer Controls */}
         {viewMode === "globe" && (
           <div className="glass-panel rounded-xl p-3">
-            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400 mb-2.5 flex items-center gap-1.5">
+            <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400 mb-2 flex items-center gap-1.5">
               <Layers className="h-3 w-3" aria-hidden="true" />
               3D Globe Layers
             </p>
+            <div
+              role="group"
+              aria-label="3D Globe surface style"
+              className="grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-[#02060f] p-0.5 mb-2.5 text-[11px] font-mono"
+            >
+              <button
+                type="button"
+                onClick={() => setSurfaceMode("atlas")}
+                aria-pressed={surfaceMode === "atlas"}
+                className={cn(
+                  "inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition",
+                  surfaceMode === "atlas"
+                    ? "bg-cyan-400/22 text-cyan-100"
+                    : "text-slate-400 hover:text-white"
+                )}
+              >
+                <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Atlas Globe
+              </button>
+              <button
+                type="button"
+                onClick={() => setSurfaceMode("satellite")}
+                aria-pressed={surfaceMode === "satellite"}
+                className={cn(
+                  "inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition",
+                  surfaceMode === "satellite"
+                    ? "bg-blue-500/30 text-blue-100"
+                    : "text-slate-400 hover:text-white"
+                )}
+              >
+                <Satellite className="h-3.5 w-3.5" aria-hidden="true" />
+                Satellite Globe
+              </button>
+            </div>
             <div className="grid grid-cols-2 gap-2">
               {[
                 { label: "Clouds", icon: Cloud, active: showClouds, toggle: () => setShowClouds((v) => !v) },
@@ -484,6 +522,8 @@ function GlobeExplorerInner() {
             showEvents={showEvents}
             showQuakes={showQuakes}
             autoRotate={autoRotate}
+            surfaceMode={surfaceMode}
+            onSatelliteLoadState={setSatelliteLoading}
             className="h-full w-full absolute inset-0"
           />
         ) : focusLocation ? (
@@ -869,13 +909,30 @@ function GlobeExplorerInner() {
 
         {/* Legend pill (Globe view only) */}
         {viewMode === "globe" && (
-          <div className="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-4 rounded-full border border-white/10 bg-[#040914]/80 px-4 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-300 backdrop-blur-md">
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-cyan-400" /> Hubs</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-rose-400" /> Events</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-orange-400" /> Seismic</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 bg-sky-200" /> ISS</span>
-            <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-white ring-2 ring-cyan-400" /> Target</span>
-          </div>
+          <>
+            <div className="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-4 rounded-full border border-white/10 bg-[#040914]/80 px-4 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-300 backdrop-blur-md">
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-cyan-400" /> Hubs</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-rose-400" /> Events</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-orange-400" /> Seismic</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 bg-sky-200" /> ISS</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-white ring-2 ring-cyan-400" /> Target</span>
+            </div>
+            {surfaceMode === "satellite" && (
+              <div className="pointer-events-none absolute bottom-4 left-4 z-10 inline-flex items-center gap-2 rounded-full border border-blue-400/35 bg-[#040914]/85 px-3 py-1 font-mono text-[10px] text-blue-100 backdrop-blur-md">
+                {satelliteLoading ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin text-blue-300" aria-hidden="true" />
+                    <span>Loading Satellite Globe texture…</span>
+                  </>
+                ) : (
+                  <>
+                    <Satellite className="h-3 w-3 text-blue-300" aria-hidden="true" />
+                    <span>Satellite Globe · NASA Blue Marble</span>
+                  </>
+                )}
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>

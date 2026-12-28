@@ -1,9 +1,13 @@
 "use client";
 
 import "maplibre-gl/dist/maplibre-gl.css";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
+import { Globe2, Satellite } from "lucide-react";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { cn } from "@/lib/utilities/cn";
+
+export type WorldMapStyle = "atlas" | "satellite";
 
 export interface MapMarker {
   id: string;
@@ -40,10 +44,44 @@ interface WorldMapProps {
   routeSegments?: Array<Array<[number, number]>>;
   zoomOnMarkerClick?: boolean;
   markerClickZoom?: number;
+  defaultBaseStyle?: WorldMapStyle;
 }
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function syncMapBaseAndChoropleth(
+  map: maplibregl.Map,
+  style: WorldMapStyle,
+  mode: ChoroplethConfig["mode"]
+) {
+  const isSat = style === "satellite";
+  if (map.getLayer("sat-imagery-layer")) {
+    map.setLayoutProperty("sat-imagery-layer", "visibility", isSat ? "visible" : "none");
+  }
+  if (map.getLayer("sat-labels-layer")) {
+    map.setLayoutProperty("sat-labels-layer", "visibility", isSat ? "visible" : "none");
+  }
+  if (map.getLayer("countries-fill")) {
+    map.setPaintProperty(
+      "countries-fill",
+      "fill-color",
+      mode === "none" ? "#0d1f3c" : ["coalesce", ["get", "atlasColor"], "#0b1629"]
+    );
+    map.setPaintProperty(
+      "countries-fill",
+      "fill-opacity",
+      isSat ? (mode === "none" ? 0 : 0.48) : mode === "none" ? 0.92 : 0.88
+    );
+  }
+  if (map.getLayer("countries-border")) {
+    map.setPaintProperty(
+      "countries-border",
+      "line-opacity",
+      isSat ? (mode === "none" ? 0.45 : 0.62) : mode === "none" ? 0.26 : 0.38
+    );
+  }
 }
 
 function WorldMapInner({
@@ -59,6 +97,7 @@ function WorldMapInner({
   routeSegments,
   zoomOnMarkerClick = false,
   markerClickZoom = 5.5,
+  defaultBaseStyle = "atlas",
 }: WorldMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -66,6 +105,8 @@ function WorldMapInner({
   const worldGeoJsonRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const choroplethRef = useRef<ChoroplethConfig | undefined>(choropleth);
   const onSelectCountryRef = useRef<((cca3: string) => void) | undefined>(onSelectCountry);
+  const [baseStyle, setBaseStyle] = useState<WorldMapStyle>(defaultBaseStyle);
+  const baseStyleRef = useRef<WorldMapStyle>(defaultBaseStyle);
 
   useEffect(() => {
     choroplethRef.current = choropleth;
@@ -73,15 +114,40 @@ function WorldMapInner({
   }, [choropleth, onSelectCountry]);
 
   useEffect(() => {
+    baseStyleRef.current = baseStyle;
+  }, [baseStyle]);
+
+  const applyCurrentStyle = useCallback((map: maplibregl.Map) => {
+    syncMapBaseAndChoropleth(map, baseStyleRef.current, choroplethRef.current?.mode ?? "none");
+  }, []);
+
+  useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
 
+    const isInitialSat = defaultBaseStyle === "satellite";
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: {
         version: 8,
         sources: {
+          sat_imagery: {
+            type: "raster",
+            tiles: [
+              "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            ],
+            tileSize: 256,
+            maxzoom: 19,
+          },
+          sat_labels: {
+            type: "raster",
+            tiles: [
+              "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+            ],
+            tileSize: 256,
+            maxzoom: 19,
+          },
           countries: {
             type: "geojson",
             data: "/data/world-110m.json",
@@ -94,12 +160,18 @@ function WorldMapInner({
             paint: { "background-color": "#040914" },
           },
           {
+            id: "sat-imagery-layer",
+            type: "raster",
+            source: "sat_imagery",
+            layout: { visibility: isInitialSat ? "visible" : "none" },
+          },
+          {
             id: "countries-fill",
             type: "fill",
             source: "countries",
             paint: {
               "fill-color": "#0d1f3c",
-              "fill-opacity": 0.92,
+              "fill-opacity": isInitialSat ? 0 : 0.92,
             },
           },
           {
@@ -108,16 +180,23 @@ function WorldMapInner({
             source: "countries",
             paint: {
               "line-color": "#22d3ee",
-              "line-opacity": 0.26,
+              "line-opacity": isInitialSat ? 0.45 : 0.26,
               "line-width": 0.85,
             },
+          },
+          {
+            id: "sat-labels-layer",
+            type: "raster",
+            source: "sat_labels",
+            layout: { visibility: isInitialSat ? "visible" : "none" },
+            paint: { "raster-opacity": 0.9 },
           },
         ],
       },
       center,
       zoom,
       minZoom: 1,
-      maxZoom: 10,
+      maxZoom: 14,
       attributionControl: false,
     });
 
@@ -378,17 +457,7 @@ function WorldMapInner({
       const targetSource = mapRef.current.getSource("countries") as maplibregl.GeoJSONSource | undefined;
       targetSource?.setData(enriched);
 
-      if (mapRef.current.getLayer("countries-fill")) {
-        mapRef.current.setPaintProperty(
-          "countries-fill",
-          "fill-color",
-          mode === "none" ? "#0d1f3c" : ["coalesce", ["get", "atlasColor"], "#0b1629"]
-        );
-        mapRef.current.setPaintProperty("countries-fill", "fill-opacity", mode === "none" ? 0.92 : 0.88);
-      }
-      if (mapRef.current.getLayer("countries-border")) {
-        mapRef.current.setPaintProperty("countries-border", "line-opacity", mode === "none" ? 0.26 : 0.38);
-      }
+      applyCurrentStyle(mapRef.current);
     };
 
     if (map.getSource("countries")) {
@@ -402,16 +471,74 @@ function WorldMapInner({
     return () => {
       cancelled = true;
     };
-  }, [choropleth]);
+  }, [choropleth, applyCurrentStyle]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const sync = () => {
+      syncMapBaseAndChoropleth(map, baseStyle, choroplethRef.current?.mode ?? "none");
+    };
+    sync();
+    if (!map.isStyleLoaded()) {
+      map.once("load", sync);
+    }
+    return () => {
+      map.off("load", sync);
+    };
+  }, [baseStyle]);
 
   return (
     <div
-      ref={containerRef}
       style={{ height }}
-      className={`w-full overflow-hidden rounded-xl border border-white/[0.1] bg-[#040914] ${className}`}
+      className={`relative w-full overflow-hidden rounded-xl border border-white/[0.1] bg-[#040914] ${className}`}
       role="region"
       aria-label="Interactive world map"
-    />
+    >
+      <div ref={containerRef} className="h-full w-full" />
+
+      {/* Atlas / Satellite basemap switcher */}
+      <div
+        role="group"
+        aria-label="Map basemap style"
+        className="absolute top-2.5 left-2.5 z-10 inline-flex rounded-lg border border-white/15 bg-[#040914]/88 p-0.5 text-[11px] font-mono shadow-lg backdrop-blur-md"
+      >
+        <button
+          type="button"
+          onClick={() => setBaseStyle("atlas")}
+          aria-pressed={baseStyle === "atlas"}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-md px-2 py-1 transition",
+            baseStyle === "atlas"
+              ? "bg-cyan-400/22 text-cyan-100"
+              : "text-slate-400 hover:text-white"
+          )}
+        >
+          <Globe2 className="h-3 w-3" aria-hidden="true" />
+          Atlas
+        </button>
+        <button
+          type="button"
+          onClick={() => setBaseStyle("satellite")}
+          aria-pressed={baseStyle === "satellite"}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-md px-2 py-1 transition",
+            baseStyle === "satellite"
+              ? "bg-blue-500/30 text-blue-100"
+              : "text-slate-400 hover:text-white"
+          )}
+        >
+          <Satellite className="h-3 w-3" aria-hidden="true" />
+          Satellite
+        </button>
+      </div>
+
+      {baseStyle === "satellite" && (
+        <div className="pointer-events-none absolute bottom-2 left-2.5 z-10 rounded-md border border-white/10 bg-[#040914]/82 px-2 py-0.5 font-mono text-[9px] text-slate-300 backdrop-blur-sm">
+          Imagery © Esri, Earthstar Geographics
+        </div>
+      )}
+    </div>
   );
 }
 

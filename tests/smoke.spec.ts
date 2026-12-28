@@ -192,6 +192,9 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("button", { name: "Wind", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Rain FX", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("button", { name: "Sat Precip", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /^satellite$/i }).click();
+    await expect(page.getByRole("button", { name: /^satellite$/i })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(/Imagery © Esri/i)).toBeVisible();
     const opacitySlider = page.getByLabel("Radar overlay opacity");
     await expect(opacitySlider).toHaveAttribute("min", "0");
     await expect(opacitySlider).toHaveAttribute("max", "1");
@@ -207,6 +210,10 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     }
     expect(cartoRequests).toEqual([]);
     expect(badZoomRadarRequests).toEqual([]);
+
+    // Deep-linked area search zoom (e.g. PIN code / city scale) opens zoomed in
+    await page.goto("/weather?lat=16.5192&lng=80.6238&name=Vijayawada&zoom=12.0");
+    await expect(page.getByText("Z12.0")).toBeVisible({ timeout: 15_000 });
   });
 
   test("satellites center renders NOAA space weather, orbit track, and GPS tab", async ({ page, request }) => {
@@ -342,10 +349,19 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByLabel("region legend")).toContainText("Asia");
     await modeGroup.getByRole("button", { name: "Pins", exact: true }).click();
     await expect(page.getByText(/country markers/i)).toBeVisible();
+    const baseGroup = page.getByRole("group", { name: /Map basemap style/i });
+    await baseGroup.getByRole("button", { name: "Satellite", exact: true }).click();
+    await expect(baseGroup.getByRole("button", { name: "Satellite", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(/Imagery © Esri/i)).toBeVisible();
   });
 
   test("globe precision inspector renders inline live weather and AQI strip", async ({ page }) => {
     await page.goto("/globe?lat=16.519&lng=80.623&name=Vijayawada");
+    const globeSurface = page.getByRole("group", { name: /3D Globe surface style/i });
+    await expect(globeSurface.getByRole("button", { name: "Atlas Globe", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await globeSurface.getByRole("button", { name: "Satellite Globe", exact: true }).click();
+    await expect(globeSurface.getByRole("button", { name: "Satellite Globe", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Street / Satellite", exact: true })).toBeVisible();
     await expect(page.getByText(/Live Weather & AQI/i)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(/16\.519000°, 80\.623000°/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Compare", exact: true })).toBeVisible();

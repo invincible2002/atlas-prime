@@ -79,12 +79,35 @@ function aqiBadgeClass(aqi: number | null): string {
   return "border-emerald-400/35 bg-emerald-500/10 text-emerald-200";
 }
 
-function buildWeatherQuery(loc: FavoriteCity): string {
+function getWeatherZoomForLocation(loc: LocationResult): number {
+  switch (loc.precision) {
+    case "COORDINATES":
+    case "EXACT_ADDRESS":
+      return 14;
+    case "LANDMARK_BUILDING":
+    case "STREET_ROAD":
+      return 13.5;
+    case "LOCALITY_NEIGHBOURHOOD":
+    case "VILLAGE_CENTROID":
+      return 12.5;
+    case "POSTAL_CODE":
+      return 11.5;
+    case "ADMINISTRATIVE":
+      return loc.type === "country" ? 4.5 : loc.type === "state" ? 6.5 : 9.5;
+    default:
+      return 9.5;
+  }
+}
+
+function buildWeatherQuery(loc: FavoriteCity, zoom?: number): string {
   const p = new URLSearchParams();
   p.set("lat", loc.lat.toFixed(4));
   p.set("lng", loc.lng.toFixed(4));
   p.set("name", loc.name);
   if (loc.country) p.set("country", loc.country);
+  if (typeof zoom === "number" && Number.isFinite(zoom)) {
+    p.set("zoom", zoom.toFixed(1));
+  }
   return `?${p.toString()}`;
 }
 
@@ -92,12 +115,21 @@ function WeatherContent() {
   const sp = useSearchParams();
   const router = useRouter();
 
+  const initialZoomRaw = Number(sp.get("zoom"));
+  const initialZoom =
+    Number.isFinite(initialZoomRaw) && initialZoomRaw >= 2 && initialZoomRaw <= 16
+      ? initialZoomRaw
+      : 6;
+
   const [selected, setSelected] = useState<FavoriteCity>({
     name: sp.get("name") || "New Delhi",
     country: sp.get("country") || "India",
     lat: Number(sp.get("lat")) || 28.6139,
     lng: Number(sp.get("lng")) || 77.209,
   });
+  const [mapZoom, setMapZoom] = useState<number>(initialZoom);
+  const [focusSeq, setFocusSeq] = useState<number>(0);
+  const [searchPrecision, setSearchPrecision] = useState<string | undefined>(undefined);
   const [unit, setUnit] = useState<TempUnit>("C");
   const [hourlyTab, setHourlyTab] = useState<HourlyTab>("tempWind");
   const [hubRegion, setHubRegion] = useState<string>("All");
@@ -116,18 +148,26 @@ function WeatherContent() {
     };
   }, []);
 
-  const selectLocation = (next: FavoriteCity) => {
+  const selectLocation = (next: FavoriteCity, zoom = 7.5, precision?: string) => {
     setSelected(next);
-    router.replace(`/weather${buildWeatherQuery(next)}`, { scroll: false });
+    setMapZoom(zoom);
+    setSearchPrecision(precision);
+    setFocusSeq((s) => s + 1);
+    router.replace(`/weather${buildWeatherQuery(next, zoom)}`, { scroll: false });
   };
 
   const handlePrecisionSelect = (loc: LocationResult) => {
-    selectLocation({
-      name: loc.name,
-      country: loc.country || loc.state || "",
-      lat: loc.lat,
-      lng: loc.lng,
-    });
+    const nextZoom = getWeatherZoomForLocation(loc);
+    selectLocation(
+      {
+        name: loc.name,
+        country: loc.country || loc.state || "",
+        lat: loc.lat,
+        lng: loc.lng,
+      },
+      nextZoom,
+      loc.precisionLabel
+    );
   };
 
   const isFavorite = favorites.some(
@@ -150,7 +190,7 @@ function WeatherContent() {
 
   const copyShareUrl = async () => {
     try {
-      await navigator.clipboard.writeText(`${window.location.origin}/weather${buildWeatherQuery(selected)}`);
+      await navigator.clipboard.writeText(`${window.location.origin}/weather${buildWeatherQuery(selected, mapZoom)}`);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
@@ -587,6 +627,9 @@ function WeatherContent() {
                 unit={unit}
                 hubs={hubs}
                 onSelectHub={handleSelectHub}
+                targetZoom={mapZoom}
+                focusSeq={focusSeq}
+                precisionLabel={searchPrecision}
               />
             </div>
           </div>

@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { Canvas, useFrame, useLoader, useThree } from "@react-three/fiber";
 import { OrbitControls, Stars } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import { getSubsolarPoint } from "@/lib/utilities/solar";
 import type { EarthquakeEvent, GlobeArc, GlobeHub, IssTelemetry, LocationResult, NaturalEvent } from "@/types";
+
+export type GlobeSurfaceMode = "atlas" | "satellite";
 
 const EARTH_RADIUS = 2.05;
 
@@ -71,6 +73,8 @@ interface EarthMeshProps {
   showEvents: boolean;
   showQuakes?: boolean;
   autoRotate: boolean;
+  surfaceMode?: GlobeSurfaceMode;
+  onSatelliteLoadState?: (loading: boolean) => void;
 }
 
 function ArcLine({
@@ -433,6 +437,57 @@ function EarthScene(props: EarthMeshProps) {
     }
   );
 
+  const [satelliteMap, setSatelliteMap] = useState<THREE.Texture | null>(null);
+  const satTextureRef = useRef<THREE.Texture | null>(null);
+  const wantSatellite = props.surfaceMode === "satellite";
+  const isSatellite = wantSatellite && satelliteMap !== null;
+  const onSatLoadRef = useRef(props.onSatelliteLoadState);
+
+  useEffect(() => {
+    onSatLoadRef.current = props.onSatelliteLoadState;
+  }, [props.onSatelliteLoadState]);
+
+  useEffect(() => {
+    if (!wantSatellite || satTextureRef.current) return;
+    let cancelled = false;
+    onSatLoadRef.current?.(true);
+    const loader = new THREE.TextureLoader();
+    loader.setCrossOrigin("anonymous");
+    loader.load(
+      "/textures/earth-satellite.jpg",
+      (tex) => {
+        if (cancelled) {
+          tex.dispose();
+          return;
+        }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = 8;
+        satTextureRef.current = tex;
+        setSatelliteMap(tex);
+        onSatLoadRef.current?.(false);
+      },
+      undefined,
+      () => {
+        if (!cancelled) onSatLoadRef.current?.(false);
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [wantSatellite]);
+
+  useEffect(() => {
+    return () => {
+      if (satTextureRef.current) {
+        satTextureRef.current.dispose();
+        satTextureRef.current = null;
+      }
+    };
+  }, []);
+
+  const innerMatRef = useRef<THREE.ShaderMaterial>(null);
+  const outerMatRef = useRef<THREE.ShaderMaterial>(null);
+
   const innerAtmosUniforms = useMemo(
     () => ({
       glowColor: { value: new THREE.Color("#22d3ee") },
@@ -448,6 +503,16 @@ function EarthScene(props: EarthMeshProps) {
     }),
     []
   );
+
+  useEffect(() => {
+    if (innerMatRef.current) {
+      innerMatRef.current.uniforms.glowColor.value.set(isSatellite ? "#60a5fa" : "#22d3ee");
+      innerMatRef.current.uniforms.intensity.value = isSatellite ? 0.65 : 0.92;
+    }
+    if (outerMatRef.current) {
+      outerMatRef.current.uniforms.glowColor.value.set(isSatellite ? "#3b82f6" : "#2d7eff");
+    }
+  }, [isSatellite]);
 
   const hubMap = useMemo(() => {
     const m = new Map<string, GlobeHub>();
@@ -510,10 +575,25 @@ function EarthScene(props: EarthMeshProps) {
   return (
     <>
       <color attach="background" args={["#03060d"]} />
-      <ambientLight intensity={0.28} color="#9fc2f8" />
-      <directionalLight position={sunPosition} intensity={2.45} color="#fff7e8" />
-      <directionalLight position={[-sunPosition[0], -sunPosition[1], -sunPosition[2]]} intensity={0.26} color="#172554" />
-      <pointLight position={[0, 5, -5]} intensity={0.55} color="#22d3ee" />
+      <ambientLight
+        intensity={isSatellite ? 0.78 : 0.28}
+        color={isSatellite ? "#ffffff" : "#9fc2f8"}
+      />
+      <directionalLight
+        position={sunPosition}
+        intensity={isSatellite ? 2.2 : 2.45}
+        color={isSatellite ? "#fffdf8" : "#fff7e8"}
+      />
+      <directionalLight
+        position={[-sunPosition[0], -sunPosition[1], -sunPosition[2]]}
+        intensity={isSatellite ? 0.38 : 0.26}
+        color={isSatellite ? "#1e3a8a" : "#172554"}
+      />
+      <pointLight
+        position={[0, 5, -5]}
+        intensity={isSatellite ? 0.25 : 0.55}
+        color={isSatellite ? "#93c5fd" : "#22d3ee"}
+      />
 
       <Stars radius={85} depth={50} count={3600} factor={3.2} saturation={0.2} fade speed={0.4} />
 
@@ -522,15 +602,15 @@ function EarthScene(props: EarthMeshProps) {
         <mesh>
           <sphereGeometry args={[EARTH_RADIUS, 72, 72]} />
           <meshPhongMaterial
-            map={dayMap}
+            map={isSatellite ? satelliteMap : dayMap}
             bumpMap={bumpMap}
-            bumpScale={0.045}
+            bumpScale={isSatellite ? 0.055 : 0.045}
             specularMap={specMap}
-            specular={new THREE.Color("#3b82f6")}
-            shininess={22}
+            specular={new THREE.Color(isSatellite ? "#60a5fa" : "#3b82f6")}
+            shininess={isSatellite ? 14 : 22}
             emissiveMap={props.showNightLights ? nightMap : undefined}
             emissive={props.showNightLights ? new THREE.Color("#ffe7b0") : new THREE.Color("#000000")}
-            emissiveIntensity={props.showNightLights ? 0.72 : 0}
+            emissiveIntensity={props.showNightLights ? (isSatellite ? 0.52 : 0.72) : 0}
           />
         </mesh>
 
@@ -541,7 +621,7 @@ function EarthScene(props: EarthMeshProps) {
             <meshStandardMaterial
               map={cloudsMap}
               transparent
-              opacity={0.55}
+              opacity={isSatellite ? 0.42 : 0.55}
               depthWrite={false}
               roughness={1}
               metalness={0}
@@ -553,6 +633,7 @@ function EarthScene(props: EarthMeshProps) {
         <mesh>
           <sphereGeometry args={[EARTH_RADIUS * 1.022, 64, 64]} />
           <shaderMaterial
+            ref={innerMatRef}
             vertexShader={ATMOSPHERE_VERTEX}
             fragmentShader={ATMOSPHERE_FRAGMENT}
             uniforms={innerAtmosUniforms}
@@ -566,6 +647,7 @@ function EarthScene(props: EarthMeshProps) {
         <mesh>
           <sphereGeometry args={[EARTH_RADIUS * 1.16, 64, 64]} />
           <shaderMaterial
+            ref={outerMatRef}
             vertexShader={ATMOSPHERE_VERTEX}
             fragmentShader={OUTER_HALO_FRAGMENT}
             uniforms={outerAtmosUniforms}
@@ -732,6 +814,8 @@ export function EarthCanvas({
   showEvents = true,
   showQuakes = false,
   autoRotate = true,
+  surfaceMode = "atlas",
+  onSatelliteLoadState,
   className,
 }: EarthCanvasProps) {
   return (
@@ -764,6 +848,8 @@ export function EarthCanvas({
           showEvents={showEvents}
           showQuakes={showQuakes}
           autoRotate={autoRotate}
+          surfaceMode={surfaceMode}
+          onSatelliteLoadState={onSatelliteLoadState}
         />
       </Canvas>
     </div>

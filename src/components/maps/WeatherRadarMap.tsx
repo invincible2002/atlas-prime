@@ -32,6 +32,9 @@ interface WeatherRadarMapProps {
   unit?: "C" | "F";
   hubs?: GlobalHubWeather[];
   onSelectHub?: (hub: GlobalHubWeather) => void;
+  targetZoom?: number;
+  focusSeq?: number;
+  precisionLabel?: string;
 }
 
 type RadarScheme = 2 | 4 | 6;
@@ -86,6 +89,9 @@ function WeatherRadarInner({
   unit = "C",
   hubs = [],
   onSelectHub,
+  targetZoom = 6,
+  focusSeq = 0,
+  precisionLabel,
 }: WeatherRadarMapProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -97,8 +103,18 @@ function WeatherRadarInner({
   const fadeRafRef = useRef<number>(0);
   const opacityRef = useRef<number>(0.7);
   const appliedUrlRef = useRef<string>("");
+  const lastFocusSeqRef = useRef<number>(focusSeq);
+  const hasMountedViewRef = useRef(false);
 
   const [viewMode, setViewMode] = useState<"local" | "global">("local");
+  const [prevFocusSeq, setPrevFocusSeq] = useState<number>(focusSeq);
+  if (focusSeq !== prevFocusSeq) {
+    setPrevFocusSeq(focusSeq);
+    if (viewMode !== "local") {
+      setViewMode("local");
+    }
+  }
+  const [zoomLevel, setZoomLevel] = useState<number>(targetZoom);
   const [baseStyle, setBaseStyle] = useState<BaseStyle>("dark");
   const [scheme, setScheme] = useState<RadarScheme>(2);
   const [opacity, setOpacity] = useState(0.7);
@@ -236,13 +252,16 @@ function WeatherRadarInner({
         ],
       },
       center: [lng, lat],
-      zoom: 5,
+      zoom: targetZoom,
       minZoom: 1,
-      maxZoom: 11,
+      maxZoom: 16,
       attributionControl: false,
     });
 
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
+    map.on("zoom", () => {
+      setZoomLevel(map.getZoom());
+    });
     mapRef.current = map;
 
     return () => {
@@ -290,16 +309,30 @@ function WeatherRadarInner({
     };
   }, [showSatPrecip]);
 
-  // Move camera between Local Station and Global Overview
+  // Move camera on explicit search/selection (focusSeq) or manual Local/Global toggle
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
-    if (viewMode === "global") {
-      map.easeTo({ center: [22, 16], zoom: 1.4, duration: 750 });
-    } else {
-      map.easeTo({ center: [lng, lat], zoom: 5, duration: 750 });
+
+    const isNewSearch = focusSeq !== lastFocusSeqRef.current;
+    if (isNewSearch) {
+      lastFocusSeqRef.current = focusSeq;
+      hasMountedViewRef.current = true;
+      map.flyTo({ center: [lng, lat], zoom: targetZoom, duration: 900 });
+      return;
     }
-  }, [viewMode, lat, lng]);
+
+    if (!hasMountedViewRef.current) {
+      hasMountedViewRef.current = true;
+      return;
+    }
+
+    if (viewMode === "global") {
+      map.flyTo({ center: [22, 16], zoom: 1.4, duration: 750 });
+    } else {
+      map.flyTo({ center: [lng, lat], zoom: targetZoom, duration: 850 });
+    }
+  }, [viewMode, lat, lng, targetZoom, focusSeq]);
 
   // Focused location pin (hidden when a global hub pill already occupies these coordinates)
   useEffect(() => {
@@ -620,12 +653,13 @@ function WeatherRadarInner({
               onClick={() => setBaseStyle(b)}
               aria-pressed={baseStyle === b}
               className={cn(
-                "rounded-md border px-2 py-0.5 capitalize transition",
+                "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 capitalize transition",
                 baseStyle === b
-                  ? "border-blue-400/55 bg-blue-500/15 text-blue-200"
+                  ? "border-blue-400/55 bg-blue-500/20 text-blue-100"
                   : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
               )}
             >
+              {b === "satellite" && <Satellite className="h-3 w-3" aria-hidden="true" />}
               {b}
             </button>
           ))}
@@ -745,17 +779,31 @@ function WeatherRadarInner({
           opacity={opacity}
         />
 
-        {/* Intensity Legend */}
-        {(showRadar || showSatPrecip) && (
-          <div className="pointer-events-none absolute top-3 left-3 z-10 rounded-lg border border-white/15 bg-[#030712]/80 px-2.5 py-1.5 backdrop-blur-md">
-            <div className="h-1.5 w-28 rounded-full" style={{ background: activeScheme.legend }} />
-            <div className="mt-1 flex justify-between font-mono text-[9px] text-slate-300">
-              <span>Light</span>
-              <span>Mod</span>
-              <span>Heavy</span>
+        {/* Intensity Legend & Live Zoom Readout */}
+        <div className="pointer-events-none absolute top-3 left-3 z-10 flex flex-col gap-1.5">
+          {(showRadar || showSatPrecip) && (
+            <div className="rounded-lg border border-white/15 bg-[#030712]/80 px-2.5 py-1.5 backdrop-blur-md">
+              <div className="h-1.5 w-28 rounded-full" style={{ background: activeScheme.legend }} />
+              <div className="mt-1 flex justify-between font-mono text-[9px] text-slate-300">
+                <span>Light</span>
+                <span>Mod</span>
+                <span>Heavy</span>
+              </div>
             </div>
+          )}
+          <div className="inline-flex w-fit items-center gap-1.5 rounded-md border border-white/12 bg-[#030712]/80 px-2 py-0.5 font-mono text-[10px] text-cyan-200 backdrop-blur-md">
+            <span>Z{zoomLevel.toFixed(1)}</span>
+            {precisionLabel && <span className="text-slate-300">· {precisionLabel}</span>}
+            {zoomLevel > RAINVIEWER_MAX_NATIVE_ZOOM + 0.2 && showRadar && (
+              <span className="text-slate-400">· Radar scaled</span>
+            )}
           </div>
-        )}
+          {baseStyle === "satellite" && (
+            <div className="w-fit rounded-md border border-white/10 bg-[#030712]/78 px-2 py-0.5 font-mono text-[9px] text-slate-300 backdrop-blur-sm">
+              Imagery © Esri, Earthstar Geographics
+            </div>
+          )}
+        </div>
 
         {/* Video Timeline Controls */}
         <div className="absolute bottom-3 left-3 right-3 z-10 glass-panel rounded-xl px-3 py-2 flex flex-wrap sm:flex-nowrap items-center gap-2.5">

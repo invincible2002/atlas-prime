@@ -130,17 +130,24 @@ export default function AuthPage() {
         </div>
 
         {!configured && (
-          <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 text-xs text-amber-200 space-y-1.5">
+          <div className="rounded-xl border border-amber-400/30 bg-amber-500/10 p-4 text-xs text-amber-200 space-y-2">
             <p className="font-semibold flex items-center gap-1.5">
               <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-              Supabase Cloud Sync Optional
+              Supabase Cloud Sync Setup (Optional)
             </p>
-            <p className="text-amber-100/80 leading-relaxed">
-              Set <code className="font-mono text-white">NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
-              <code className="font-mono text-white">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> in{" "}
-              <code className="font-mono text-white">.env.local</code> and apply{" "}
-              <code className="font-mono text-white">supabase/migrations/001_atlas_prime.sql</code> to enable cloud login and cross-device sync.
+            <p className="text-amber-100/85 leading-relaxed">
+              Add <code className="font-mono text-white">NEXT_PUBLIC_SUPABASE_URL</code> and{" "}
+              <code className="font-mono text-white">NEXT_PUBLIC_SUPABASE_ANON_KEY</code> (plus optional{" "}
+              <code className="font-mono text-white">SUPABASE_SERVICE_ROLE_KEY</code>) to Vercel or{" "}
+              <code className="font-mono text-white">.env.local</code>, then run{" "}
+              <code className="font-mono text-white">supabase/schema.sql</code> in the Supabase SQL Editor to enable login and cross-device sync for watchlists, bookmarks, preferences, alert rules, and the visitor counter.
             </p>
+            <Link
+              href="/settings"
+              className="inline-flex items-center rounded-md border border-amber-300/40 bg-amber-500/15 px-2.5 py-1 font-mono text-[11px] text-amber-100 hover:bg-amber-500/25"
+            >
+              Manage Local Preferences &amp; Alert Rules →
+            </Link>
           </div>
         )}
 

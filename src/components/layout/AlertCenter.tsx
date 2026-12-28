@@ -23,7 +23,9 @@ import {
   X,
 } from "lucide-react";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
+import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { useAutoRefreshCountdown } from "@/hooks/useAutoRefreshCountdown";
+import { matchesAlertRules } from "@/lib/preferences";
 import {
   buildBriefingJson,
   buildBriefingMarkdown,
@@ -35,8 +37,6 @@ import type { AlertsResponse, GlobalAlert } from "@/types";
 
 type SeverityFilter = "all" | GlobalAlert["severity"];
 type DrawerTab = "alerts" | "news";
-
-const REFRESH_INTERVAL_MS = 20_000; // 20-second live auto-refresh
 
 const SEVERITY_STYLES: Record<
   GlobalAlert["severity"],
@@ -79,7 +79,9 @@ function DomainIcon({ domain }: { domain: GlobalAlert["domain"] }) {
 const emptySubscribe = () => () => {};
 
 export function AlertCenter() {
+  const { prefs, refreshIntervalMs } = usePreferences();
   const [open, setOpen] = useState(false);
+  const [toasts, setToasts] = useState<GlobalAlert[]>([]);
   const mounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -88,12 +90,13 @@ export function AlertCenter() {
   const [drawerTab, setDrawerTab] = useState<DrawerTab>("alerts");
   const [severityFilter, setSeverityFilter] = useState<SeverityFilter>("all");
 
-  // Batch rotation refs so every 20-second sync pulls fresh upstream data and rotates to the next 20 alerts
+  // Batch rotation refs so every auto-sync pulls fresh upstream data and rotates to the next 20 alerts
   const pendingPageRef = useRef<number | null>(null);
   const forceFreshRef = useRef(false);
   const lastFetchedAtRef = useRef<string | null>(null);
   const currentMetaRef = useRef<{ page: number; totalPages: number }>({ page: 0, totalPages: 1 });
   const initialFetchDoneRef = useRef(false);
+  const seenRuleIdsRef = useRef<Set<string> | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -114,7 +117,7 @@ export function AlertCenter() {
         targetPage = pendingPageRef.current;
         pendingPageRef.current = null;
       } else if (initialFetchDoneRef.current) {
-        // Automatic 20-second refresh: advance to next batch of 20 verified alerts + pin any newly arrived ones
+        // Automatic refresh: advance to next batch of 20 verified alerts + pin any newly arrived ones
         const { page, totalPages } = currentMetaRef.current;
         targetPage = totalPages > 1 ? (page + 1) % totalPages : 0;
         qs.set("fresh", "1");
@@ -138,16 +141,46 @@ export function AlertCenter() {
       if (json.meta?.fetchedAt) {
         lastFetchedAtRef.current = json.meta.fetchedAt;
       }
+
+      // Evaluate personal alert watch rules on newly arrived alerts (seed on first fetch to avoid spam)
+      const incoming = json.data ?? [];
+      if (seenRuleIdsRef.current === null) {
+        seenRuleIdsRef.current = new Set(incoming.map((a) => a.id));
+      } else {
+        const freshMatches: GlobalAlert[] = [];
+        for (const a of incoming) {
+          if (!seenRuleIdsRef.current.has(a.id)) {
+            seenRuleIdsRef.current.add(a.id);
+            if (a.isNew && matchesAlertRules(a, prefs.alertRules)) {
+              freshMatches.push(a);
+            }
+          }
+        }
+        if (freshMatches.length > 0) {
+          setToasts((prev) => [...freshMatches.slice(0, 2), ...prev].slice(0, 3));
+          if (
+            prefs.alertRules.browserNotifications &&
+            typeof window !== "undefined" &&
+            "Notification" in window &&
+            Notification.permission === "granted"
+          ) {
+            const top = freshMatches[0];
+            new Notification(`ATLAS PRIME: ${top.title}`, {
+              body: `${top.metricLabel ? `${top.metricLabel} · ` : ""}${top.detail}`,
+            });
+          }
+        }
+      }
       return json;
     },
     staleTime: 10_000,
-    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchInterval: refreshIntervalMs,
     refetchOnWindowFocus: true,
   });
 
   const { countdownLabel, lastUpdatedLabel } = useAutoRefreshCountdown(
     dataUpdatedAt,
-    REFRESH_INTERVAL_MS,
+    typeof refreshIntervalMs === "number" ? refreshIntervalMs : 20_000,
     isFetching
   );
 
@@ -262,7 +295,9 @@ export function AlertCenter() {
                   <p className="mt-1 inline-flex items-center gap-1.5 font-mono text-[10px] text-cyan-300/90">
                     <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
                     <span>
-                      Auto-refresh: 20s · Next 20 in {countdownLabel}
+                      {prefs.refreshIntervalSec === 0
+                        ? "Auto-refresh: Manual"
+                        : `Auto-refresh: ${prefs.refreshIntervalSec}s · Next 20 in ${countdownLabel}`}
                       {lastUpdatedLabel ? ` · ${lastUpdatedLabel}` : ""}
                     </span>
                   </p>
@@ -569,6 +604,9 @@ export function AlertCenter() {
                   <Link href="/satellites" onClick={() => setOpen(false)} className="hover:underline">
                     Space
                   </Link>
+                  <Link href="/settings" onClick={() => setOpen(false)} className="text-amber-300 hover:underline">
+                    Rules
+                  </Link>
                 </div>
                 <div className="flex items-center gap-1.5">
                   <button
@@ -614,6 +652,42 @@ export function AlertCenter() {
                 </div>
               </div>
             </div>
+          </div>,
+          document.body
+        )}
+
+      {/* In-app toast notifications for alerts matching user watch rules */}
+      {mounted &&
+        toasts.length > 0 &&
+        createPortal(
+          <div
+            aria-live="polite"
+            className="fixed bottom-4 right-4 z-[90] flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2"
+          >
+            {toasts.map((t) => (
+              <div
+                key={t.id}
+                role="status"
+                className="rounded-xl border border-amber-400/50 bg-[#050c1a]/95 p-3 text-xs text-slate-100 shadow-2xl backdrop-blur-xl flex items-start gap-2.5"
+              >
+                <DomainIcon domain={t.domain} />
+                <div className="min-w-0 flex-1">
+                  <p className="font-mono text-[10px] uppercase tracking-wider text-amber-300">
+                    Watch Rule Match {t.metricLabel ? `· ${t.metricLabel}` : ""}
+                  </p>
+                  <p className="mt-0.5 font-semibold text-white line-clamp-2">{t.title}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-300 line-clamp-1">{t.detail}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setToasts((prev) => prev.filter((item) => item.id !== t.id))}
+                  aria-label="Dismiss alert notification"
+                  className="rounded p-1 text-slate-400 hover:text-white"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+            ))}
           </div>,
           document.body
         )}

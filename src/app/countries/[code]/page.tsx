@@ -31,6 +31,17 @@ export default function CountryDetailPage() {
   const params = useParams<{ code: string }>();
   const code = (params?.code ?? "").toUpperCase();
   const [saved, setSaved] = useState<boolean>(() => getLocalSavedCountries().includes(code));
+  const [nowMs, setNowMs] = useState<number | null>(null);
+
+  useEffect(() => {
+    const tick = () => setNowMs(Date.now());
+    const init = setTimeout(tick, 0);
+    const id = setInterval(tick, 1000);
+    return () => {
+      clearTimeout(init);
+      clearInterval(id);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -78,12 +89,29 @@ export default function CountryDetailPage() {
     );
   }
 
+  const parseUtcOffsetMinutes = (tz?: string): number | null => {
+    if (!tz) return null;
+    if (tz === "UTC" || tz === "GMT") return 0;
+    const m = tz.match(/^UTC([+-])(\d{1,2})(?::(\d{2}))?$/i);
+    if (!m) return null;
+    const sign = m[1] === "-" ? -1 : 1;
+    return sign * (Number(m[2]) * 60 + Number(m[3] ?? 0));
+  };
+
   const { country, indicators, weather } = data.data;
+  const tzOffsetMin = parseUtcOffsetMinutes(country.timezones[0]);
+  const capitalClock =
+    nowMs !== null && tzOffsetMin !== null
+      ? new Date(nowMs + tzOffsetMin * 60_000).toISOString().slice(11, 19)
+      : null;
   const gdpChart = indicators.gdpUsd.map((p) => ({ label: String(p.year), gdp: p.value }));
   const gdpPcChart = indicators.gdpPerCapita.map((p) => ({ label: String(p.year), gdpPc: p.value }));
   const co2Chart = indicators.co2PerCapita.map((p) => ({ label: String(p.year), co2: p.value }));
   const popChart = indicators.populationHistory.map((p) => ({ label: String(p.year), pop: p.value }));
   const density = country.area > 0 ? country.population / country.area : 0;
+  const latestCo2 = indicators.co2PerCapita.at(-1);
+  const latestLife = indicators.lifeExpectancy.at(-1);
+  const latestInternet = indicators.internetUsersPct.at(-1);
   const socialChart = indicators.lifeExpectancy.map((p) => ({
     label: String(p.year),
     life: p.value,
@@ -116,6 +144,11 @@ export default function CountryDetailPage() {
                 {country.region} {country.subregion ? `· ${country.subregion}` : ""}
               </span>
               <ProvenanceBadge status={data.meta.country.status} source="World Bank & Profiles" />
+              {capitalClock && (
+                <span className="rounded-full border border-cyan-400/30 bg-cyan-500/10 px-2.5 py-0.5 font-mono text-[10px] text-cyan-200 tabular-nums">
+                  Local {capitalClock} ({country.timezones[0]})
+                </span>
+              )}
             </div>
             <h1 className="mt-1.5 text-3xl font-bold text-white sm:text-4xl">
               {country.name}
@@ -131,6 +164,13 @@ export default function CountryDetailPage() {
           >
             <Globe2 className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
             3D Globe
+          </Link>
+          <Link
+            href={`/weather?lat=${country.latlng[0]}&lng=${country.latlng[1]}&name=${encodeURIComponent(country.capital !== "N/A" ? country.capital : country.name)}&country=${encodeURIComponent(country.name)}&zoom=7.5`}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2.5 text-xs font-medium text-slate-200 hover:border-cyan-400/45"
+          >
+            <CloudSun className="h-3.5 w-3.5 text-sky-400" aria-hidden="true" />
+            Radar
           </Link>
           <Link
             href={`/analytics?codes=${country.cca3},USA,IND`}
@@ -188,6 +228,34 @@ export default function CountryDetailPage() {
         ))}
       </div>
 
+      {/* Economic & Climate Snapshot Strip */}
+      <div className="grid gap-3 sm:grid-cols-3">
+        <div className="glass-panel rounded-xl px-4 py-3 flex items-center justify-between text-xs font-mono">
+          <span className="text-slate-400">CO₂ / Capita</span>
+          <span className="text-amber-300 font-semibold">
+            {latestCo2?.value !== null && latestCo2?.value !== undefined
+              ? `${latestCo2.value.toFixed(2)} t (${latestCo2.year})`
+              : "N/A"}
+          </span>
+        </div>
+        <div className="glass-panel rounded-xl px-4 py-3 flex items-center justify-between text-xs font-mono">
+          <span className="text-slate-400">Life Expectancy</span>
+          <span className="text-emerald-300 font-semibold">
+            {latestLife?.value !== null && latestLife?.value !== undefined
+              ? `${latestLife.value.toFixed(1)} yrs (${latestLife.year})`
+              : "N/A"}
+          </span>
+        </div>
+        <div className="glass-panel rounded-xl px-4 py-3 flex items-center justify-between text-xs font-mono">
+          <span className="text-slate-400">Internet Users</span>
+          <span className="text-sky-300 font-semibold">
+            {latestInternet?.value !== null && latestInternet?.value !== undefined
+              ? `${latestInternet.value.toFixed(1)}% (${latestInternet.year})`
+              : "N/A"}
+          </span>
+        </div>
+      </div>
+
       {/* Map + Metadata + Live Weather */}
       <div className="grid gap-6 lg:grid-cols-12">
         <div className="lg:col-span-6 glass-panel rounded-2xl p-5 space-y-3">
@@ -202,7 +270,7 @@ export default function CountryDetailPage() {
           </div>
           <WorldMap
             center={[country.latlng[1], country.latlng[0]]}
-            zoom={3.2}
+            zoom={3.6}
             height="280px"
             markers={[
               {
@@ -237,16 +305,16 @@ export default function CountryDetailPage() {
               <dd className="text-slate-200 mt-0.5 font-mono">{country.timezones.slice(0, 4).join(", ") || "N/A"}</dd>
             </div>
             <div>
-              <dt className="text-slate-500 font-mono uppercase">Borders</dt>
+              <dt className="text-slate-500 font-mono uppercase">Neighboring Borders ({country.borders.length})</dt>
               <dd className="flex flex-wrap gap-1.5 mt-1">
                 {country.borders.length > 0 ? (
                   country.borders.map((b) => (
                     <Link
                       key={b}
                       href={`/countries/${b}`}
-                      className="rounded border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[10px] text-cyan-300 hover:border-cyan-400/40"
+                      className="rounded-md border border-cyan-400/25 bg-cyan-500/[0.06] px-2 py-0.5 font-mono text-[10px] text-cyan-200 hover:border-cyan-400/60 hover:bg-cyan-500/15"
                     >
-                      {b}
+                      {b} →
                     </Link>
                   ))
                 ) : (
@@ -284,10 +352,10 @@ export default function CountryDetailPage() {
             )}
           </div>
           <Link
-            href={`/weather?lat=${country.latlng[0]}&lng=${country.latlng[1]}&name=${encodeURIComponent(country.capital !== "N/A" ? country.capital : country.name)}&country=${encodeURIComponent(country.name)}`}
+            href={`/weather?lat=${country.latlng[0]}&lng=${country.latlng[1]}&name=${encodeURIComponent(country.capital !== "N/A" ? country.capital : country.name)}&country=${encodeURIComponent(country.name)}&zoom=7.5`}
             className="text-xs font-medium text-cyan-300 hover:underline"
           >
-            Open 7-day forecast →
+            Open 7-day forecast &amp; radar →
           </Link>
         </div>
       </div>

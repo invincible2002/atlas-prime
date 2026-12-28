@@ -40,7 +40,9 @@ function NewsContent() {
   const [search, setSearch] = useState("");
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const [quakeMag, setQuakeMag] = useState<"all" | "2.5" | "4.5">("2.5");
-  const [quakePeriod, setQuakePeriod] = useState<"day" | "week">("day");
+  const [quakePeriod, setQuakePeriod] = useState<"day" | "week" | "month">("day");
+  const [quakeDepth, setQuakeDepth] = useState<"all" | "shallow" | "intermediate" | "deep">("all");
+  const [showPlates, setShowPlates] = useState(true);
   const [bookmarks, setBookmarks] = useState<string[]>(() => getLocalBookmarks());
   const forceNewsFreshRef = useRef(false);
   const forceQuakesFreshRef = useRef(false);
@@ -471,8 +473,8 @@ function NewsContent() {
                 </button>
               ))}
             </div>
-            <div className="flex gap-2 text-xs font-mono">
-              {(["day", "week"] as const).map((p) => (
+            <div className="flex flex-wrap gap-2 text-xs font-mono">
+              {(["day", "week", "month"] as const).map((p) => (
                 <button
                   key={p}
                   type="button"
@@ -485,24 +487,77 @@ function NewsContent() {
                       : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
                   )}
                 >
-                  {p === "day" ? "Past 24h" : "Past 7d"}
+                  {p === "day" ? "Past 24h" : p === "week" ? "Past 7d" : "Past 30d"}
                 </button>
               ))}
             </div>
+            <div className="flex flex-wrap gap-1.5 text-xs font-mono" role="group" aria-label="Filter earthquakes by depth">
+              {([
+                { id: "all", label: "All Depths" },
+                { id: "shallow", label: "<70 km" },
+                { id: "intermediate", label: "70–300 km" },
+                { id: "deep", label: ">300 km" },
+              ] as const).map((d) => (
+                <button
+                  key={d.id}
+                  type="button"
+                  onClick={() => setQuakeDepth(d.id)}
+                  aria-pressed={quakeDepth === d.id}
+                  className={cn(
+                    "rounded-lg border px-2.5 py-1.5 transition",
+                    quakeDepth === d.id
+                      ? "border-amber-400/55 bg-amber-500/15 text-amber-200"
+                      : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+                  )}
+                >
+                  {d.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => setShowPlates((v) => !v)}
+                aria-pressed={showPlates}
+                className={cn(
+                  "rounded-lg border px-2.5 py-1.5 transition",
+                  showPlates
+                    ? "border-orange-400/60 bg-orange-500/20 text-orange-200"
+                    : "border-white/10 bg-white/[0.03] text-slate-400 hover:text-white"
+                )}
+              >
+                Tectonic Plates
+              </button>
+            </div>
           </div>
 
-          <div className="glass-panel rounded-2xl p-4">
+          <div className="glass-panel rounded-2xl p-4 space-y-2">
             <WorldMap
               height="380px"
-              markers={quakes.slice(0, 60).map((q) => ({
-                id: q.id,
-                lat: q.lat,
-                lng: q.lng,
-                label: q.title,
-                sublabel: `Depth ${q.depthKm} km · ${formatRelativeTime(q.time)}`,
-                color: q.magnitude >= 5.5 ? "#ef4444" : q.magnitude >= 4.0 ? "#f97316" : "#facc15",
-              }))}
+              zoomOnMarkerClick
+              markerClickZoom={6}
+              showTectonicPlates={showPlates}
+              markers={quakes
+                .filter((q) => {
+                  if (quakeDepth === "shallow") return q.depthKm < 70;
+                  if (quakeDepth === "intermediate") return q.depthKm >= 70 && q.depthKm <= 300;
+                  if (quakeDepth === "deep") return q.depthKm > 300;
+                  return true;
+                })
+                .slice(0, 80)
+                .map((q) => ({
+                  id: q.id,
+                  lat: q.lat,
+                  lng: q.lng,
+                  label: q.title,
+                  sublabel: `Depth ${q.depthKm} km · ${formatRelativeTime(q.time)}`,
+                  color: q.magnitude >= 5.5 ? "#ef4444" : q.magnitude >= 4.0 ? "#f97316" : "#facc15",
+                }))}
             />
+            <div className="flex flex-wrap items-center gap-4 text-[10px] font-mono text-slate-400">
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-red-500" /> M 5.5+</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-orange-500" /> M 4.0–5.4</span>
+              <span className="inline-flex items-center gap-1"><span className="h-2 w-2 rounded-full bg-yellow-400" /> &lt; M 4.0</span>
+              <span className="inline-flex items-center gap-1"><span className="h-0.5 w-4 bg-orange-400" /> PB2002 Plate Boundaries</span>
+            </div>
           </div>
 
           <div className="glass-panel rounded-2xl overflow-hidden">
@@ -525,7 +580,14 @@ function NewsContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.05]">
-                    {quakes.map((q) => (
+                    {quakes
+                      .filter((q) => {
+                        if (quakeDepth === "shallow") return q.depthKm < 70;
+                        if (quakeDepth === "intermediate") return q.depthKm >= 70 && q.depthKm <= 300;
+                        if (quakeDepth === "deep") return q.depthKm > 300;
+                        return true;
+                      })
+                      .map((q) => (
                       <tr key={q.id} className="hover:bg-orange-400/[0.05]">
                         <td className="px-4 py-3 font-mono font-bold">
                           <span

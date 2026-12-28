@@ -48,6 +48,7 @@ const PAGE_ACTIONS: ActionItem[] = [
   { id: "p-analytics", label: "Analytics Center", subtitle: "Any-country CO₂/GDP charts & CSV", href: "/analytics", group: "Pages", icon: BarChart3 },
   { id: "p-ai", label: "AI Intelligence Assistant", subtitle: "Multi-domain grounded analyst chat", href: "/assistant", group: "Pages", icon: Bot },
   { id: "p-about", label: "About & Data Sources", subtitle: "Methodology & open APIs", href: "/about", group: "Pages", icon: Info },
+  { id: "p-settings", label: "Preferences & Alert Rules", subtitle: "Defaults, home city & notifications", href: "/settings", group: "Pages", icon: Info },
   { id: "p-auth", label: "Account & Watchlist", subtitle: "Login, sync & saved items", href: "/auth", group: "Pages", icon: User },
 ];
 

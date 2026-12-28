@@ -170,3 +170,105 @@ export async function toggleBookmarkArticle(
     return { bookmarked: !currentlyBookmarked, urls: nextLocal, synced: false };
   }
 }
+
+export async function fetchSyncedPreferences(): Promise<{
+  prefs: import("@/lib/preferences").UserPreferences | null;
+  synced: boolean;
+}> {
+  const client = createSupabaseBrowserClient();
+  if (!client) return { prefs: null, synced: false };
+  try {
+    const { data: authData } = await client.auth.getUser();
+    if (!authData.user) return { prefs: null, synced: false };
+    const { data, error } = await client
+      .from("profiles")
+      .select("preferences_json")
+      .eq("id", authData.user.id)
+      .maybeSingle();
+    if (error || !data?.preferences_json) return { prefs: null, synced: false };
+    const { sanitizePreferences } = await import("@/lib/preferences");
+    return { prefs: sanitizePreferences(data.preferences_json), synced: true };
+  } catch {
+    return { prefs: null, synced: false };
+  }
+}
+
+export async function pushSyncedPreferences(
+  prefs: import("@/lib/preferences").UserPreferences
+): Promise<boolean> {
+  const client = createSupabaseBrowserClient();
+  if (!client) return false;
+  try {
+    const { data: authData } = await client.auth.getUser();
+    if (!authData.user) return false;
+    const { error } = await client.from("profiles").upsert(
+      {
+        id: authData.user.id,
+        preferences_json: prefs,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "id" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+
+export interface SyncedWeatherCity {
+  name: string;
+  country: string;
+  lat: number;
+  lng: number;
+}
+
+export async function fetchSyncedWeatherCities(): Promise<{
+  cities: SyncedWeatherCity[];
+  synced: boolean;
+}> {
+  const client = createSupabaseBrowserClient();
+  if (!client) return { cities: [], synced: false };
+  try {
+    const { data: authData } = await client.auth.getUser();
+    if (!authData.user) return { cities: [], synced: false };
+    const { data, error } = await client
+      .from("saved_weather_cities")
+      .select("name,country,lat,lng")
+      .order("created_at", { ascending: false });
+    if (error || !data) return { cities: [], synced: false };
+    return {
+      cities: data.map((r) => ({
+        name: String(r.name),
+        country: String(r.country ?? ""),
+        lat: Number(r.lat),
+        lng: Number(r.lng),
+      })),
+      synced: true,
+    };
+  } catch {
+    return { cities: [], synced: false };
+  }
+}
+
+export async function upsertSyncedWeatherCity(city: SyncedWeatherCity): Promise<boolean> {
+  const client = createSupabaseBrowserClient();
+  if (!client) return false;
+  try {
+    const { data: authData } = await client.auth.getUser();
+    if (!authData.user) return false;
+    const { error } = await client.from("saved_weather_cities").upsert(
+      {
+        user_id: authData.user.id,
+        name: city.name.slice(0, 100),
+        country: city.country.slice(0, 100),
+        lat: city.lat,
+        lng: city.lng,
+      },
+      { onConflict: "user_id,name" }
+    );
+    return !error;
+  } catch {
+    return false;
+  }
+}
+

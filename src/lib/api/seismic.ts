@@ -20,7 +20,7 @@ interface UsgsGeoJson {
 }
 
 export type SeismicMag = "all" | "1.0" | "2.5" | "4.5" | "significant";
-export type SeismicPeriod = "hour" | "day" | "week";
+export type SeismicPeriod = "hour" | "day" | "week" | "month";
 
 let lastQuakeForcedFetchMs = 0;
 
@@ -30,7 +30,7 @@ export async function getEarthquakes(
   forceFresh = false
 ): Promise<ApiEnvelope<EarthquakeEvent[]>> {
   const safeMag: SeismicMag = ["all", "1.0", "2.5", "4.5", "significant"].includes(mag) ? mag : "2.5";
-  const safePeriod: SeismicPeriod = ["hour", "day", "week"].includes(period) ? period : "day";
+  const safePeriod: SeismicPeriod = ["hour", "day", "week", "month"].includes(period) ? period : "day";
   const cacheKey = `usgs:${safeMag}:${safePeriod}`;
   const now = Date.now();
   const canForce = forceFresh && now - lastQuakeForcedFetchMs > 15_000;

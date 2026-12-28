@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { WorldMap } from "@/components/maps/WorldMap";
+import { usePreferences } from "@/components/providers/PreferencesProvider";
+import { estimateNextIssPass } from "@/lib/utilities/orbital";
 import { formatCoords, formatRelativeTime } from "@/lib/utilities/format";
 import { cn } from "@/lib/utilities/cn";
 import type {
@@ -74,9 +76,12 @@ function kpToneClass(kp: number | null): string {
 }
 
 export default function SatellitesPage() {
+  const { prefs, refreshIntervalMs } = usePreferences();
   const [group, setGroup] = useState("stations");
   const [query, setQuery] = useState("");
   const [sortBy, setSortBy] = useState<CatalogSort>("name");
+  const [showTerminator, setShowTerminator] = useState(true);
+  const [showFootprint, setShowFootprint] = useState(true);
   const [nowMs, setNowMs] = useState<number | null>(null);
 
   useEffect(() => {
@@ -98,14 +103,25 @@ export default function SatellitesPage() {
   }>({
     queryKey: ["space-bundle", group],
     queryFn: async () => (await fetch(`/api/space?group=${encodeURIComponent(group)}`)).json(),
-    refetchInterval: 20_000,
+    refetchInterval: refreshIntervalMs,
   });
 
   const iss = data?.iss.data ?? null;
-  const orbitSegments = data?.orbitTrack?.data ?? [];
+  const orbitSegments = useMemo(() => data?.orbitTrack?.data ?? [], [data?.orbitTrack?.data]);
   const spaceWeather = data?.spaceWeather?.data ?? null;
   const catalog = useMemo(() => data?.catalog.data ?? [], [data]);
   const launches = data?.launches.data ?? [];
+
+  const passEstimate = useMemo(
+    () =>
+      estimateNextIssPass(
+        prefs.homeCity.lat,
+        prefs.homeCity.lng,
+        orbitSegments,
+        iss?.altitudeKm ?? 420
+      ),
+    [prefs.homeCity.lat, prefs.homeCity.lng, orbitSegments, iss?.altitudeKm]
+  );
 
   const filteredCatalog = useMemo(() => {
     const q = query.toLowerCase();
@@ -209,7 +225,7 @@ export default function SatellitesPage() {
               {spaceWeather?.auroraOutlook ?? "Awaiting Kp reading"}
             </p>
             <p className="mt-1 font-mono text-[10px] text-slate-500">
-              {spaceWeather?.updatedAt ? `NOAA ${spaceWeather.updatedAt.slice(11, 16)} UTC` : "Updated every ~2m"}
+              {spaceWeather?.updatedAt ? `NOAA ${spaceWeather.updatedAt.slice(11, 16)} UTC` : "Auto-sync active"}
             </p>
           </div>
         </div>
@@ -224,10 +240,36 @@ export default function SatellitesPage() {
                 ISS Live Position &amp; 95-Min Predicted Ground Track
               </h2>
               <p className="text-[11px] text-slate-400">
-                Antimeridian-split sinusoidal ephemeris arc from WhereTheISS.
+                Antimeridian-split sinusoidal arc, real-time night hemisphere terminator, and ~2,200 km radio visibility footprint.
               </p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowTerminator((v) => !v)}
+                aria-pressed={showTerminator}
+                className={cn(
+                  "rounded-lg border px-2 py-1 text-[11px] font-mono transition",
+                  showTerminator
+                    ? "border-sky-400/50 bg-sky-500/20 text-sky-200"
+                    : "border-white/12 bg-white/[0.03] text-slate-400 hover:text-white"
+                )}
+              >
+                Day / Night
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowFootprint((v) => !v)}
+                aria-pressed={showFootprint}
+                className={cn(
+                  "rounded-lg border px-2 py-1 text-[11px] font-mono transition",
+                  showFootprint
+                    ? "border-emerald-400/50 bg-emerald-500/20 text-emerald-200"
+                    : "border-white/12 bg-white/[0.03] text-slate-400 hover:text-white"
+                )}
+              >
+                ISS Footprint
+              </button>
               {iss && (
                 <Link
                   href={`/globe?lat=${iss.latitude.toFixed(4)}&lng=${iss.longitude.toFixed(4)}&name=${encodeURIComponent("ISS (Zarya)")}`}
@@ -245,6 +287,12 @@ export default function SatellitesPage() {
             zoom={1.85}
             height="360px"
             routeSegments={orbitSegments}
+            showTerminator={showTerminator}
+            issFootprint={
+              showFootprint && iss
+                ? { lat: iss.latitude, lng: iss.longitude, altitudeKm: iss.altitudeKm }
+                : null
+            }
             markers={
               iss
                 ? [
@@ -260,6 +308,18 @@ export default function SatellitesPage() {
                 : []
             }
           />
+          {passEstimate && (
+            <div className="rounded-xl border border-emerald-400/25 bg-emerald-500/[0.06] px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+              <span className="text-emerald-200">
+                Closest Pass Estimate for <strong>{prefs.homeCity.name}</strong>:{" "}
+                {passEstimate.inLineOfSight ? "In line-of-sight range now!" : `~${passEstimate.estimatedMinutes} min`} ·{" "}
+                {passEstimate.minDistanceKm.toLocaleString()} km ({passEstimate.compassDirection})
+              </span>
+              <Link href="/settings" className="text-cyan-300 hover:underline">
+                Change city →
+              </Link>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-4 glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4">

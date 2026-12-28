@@ -31,6 +31,7 @@ import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { WorldClockBar } from "@/components/layout/WorldClockBar";
 import { TelemetryChart } from "@/components/charts/TelemetryChart";
 import { WorldMap } from "@/components/maps/WorldMap";
+import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { useAutoRefreshCountdown } from "@/hooks/useAutoRefreshCountdown";
 import {
   buildBriefingJson,
@@ -88,7 +89,9 @@ function AlertDomainIcon({ domain }: { domain: GlobalAlert["domain"] }) {
 }
 
 export default function DashboardPage() {
+  const { prefs, refreshIntervalMs } = usePreferences();
   const [mapLayer, setMapLayer] = useState<"events" | "seismic">("events");
+  const [showPlates, setShowPlates] = useState(true);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [selectedQuakeId, setSelectedQuakeId] = useState<string | null>(null);
   const [mapView, setMapView] = useState<{ center: [number, number]; zoom: number }>(DEFAULT_MAP_VIEW);
@@ -113,7 +116,7 @@ export default function DashboardPage() {
       return (await fetch(url, { cache: "no-store" })).json();
     },
     staleTime: 10_000,
-    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchInterval: refreshIntervalMs,
     refetchOnWindowFocus: true,
   });
 
@@ -131,7 +134,7 @@ export default function DashboardPage() {
       return (await fetch(url, { cache: "no-store" })).json();
     },
     staleTime: 10_000,
-    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchInterval: refreshIntervalMs,
     refetchOnWindowFocus: true,
   });
 
@@ -148,14 +151,14 @@ export default function DashboardPage() {
       return (await fetch(url, { cache: "no-store" })).json();
     },
     staleTime: 10_000,
-    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchInterval: refreshIntervalMs,
     refetchOnWindowFocus: true,
   });
 
   const { data: issEnv } = useQuery<ApiEnvelope<IssTelemetry | null>>({
     queryKey: ["iss-live"],
     queryFn: async () => (await fetch("/api/space?only=iss", { cache: "no-store" })).json(),
-    refetchInterval: 20_000,
+    refetchInterval: refreshIntervalMs,
   });
 
   const {
@@ -166,7 +169,7 @@ export default function DashboardPage() {
     queryKey: ["dashboard-space-weather"],
     queryFn: async () => (await fetch("/api/space?only=weather", { cache: "no-store" })).json(),
     staleTime: 10_000,
-    refetchInterval: REFRESH_INTERVAL_MS,
+    refetchInterval: refreshIntervalMs,
     refetchOnWindowFocus: true,
   });
 
@@ -185,7 +188,7 @@ export default function DashboardPage() {
   const isSyncing = fetchingAlerts || fetchingNews || fetchingQuakes || fetchingSpace || fetchingHubs;
   const { countdownLabel, lastUpdatedLabel } = useAutoRefreshCountdown(
     alertsUpdatedAt,
-    REFRESH_INTERVAL_MS,
+    typeof refreshIntervalMs === "number" ? refreshIntervalMs : REFRESH_INTERVAL_MS,
     isSyncing
   );
 
@@ -374,7 +377,9 @@ export default function DashboardPage() {
           <div className="mt-2 inline-flex items-center gap-1.5 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] text-cyan-200">
             <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span aria-live="polite">
-              Auto-refresh: 20s · Next sync {countdownLabel}
+              {prefs.refreshIntervalSec === 0
+                ? "Auto-refresh: Manual"
+                : `Auto-refresh: ${prefs.refreshIntervalSec}s · Next sync ${countdownLabel}`}
               {lastUpdatedLabel ? ` · Updated ${lastUpdatedLabel}` : ""}
             </span>
           </div>
@@ -670,6 +675,21 @@ export default function DashboardPage() {
                   Seismic ({quakes.length})
                 </button>
               </div>
+              {mapLayer === "seismic" && (
+                <button
+                  type="button"
+                  onClick={() => setShowPlates((v) => !v)}
+                  aria-pressed={showPlates}
+                  className={cn(
+                    "rounded-lg border px-2.5 py-1 text-[11px] font-mono transition",
+                    showPlates
+                      ? "border-orange-400/55 bg-orange-500/20 text-orange-200"
+                      : "border-white/12 bg-[#050c1a] text-slate-400 hover:text-white"
+                  )}
+                >
+                  Plates
+                </button>
+              )}
             </div>
           </div>
 
@@ -679,6 +699,7 @@ export default function DashboardPage() {
             zoom={mapView.zoom}
             zoomOnMarkerClick
             markerClickZoom={mapLayer === "seismic" ? 6 : 5.5}
+            showTectonicPlates={mapLayer === "seismic" && showPlates}
             height="340px"
             onSelectMarker={(m) => {
               if (mapLayer === "events") {

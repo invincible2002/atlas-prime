@@ -33,6 +33,8 @@ import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { AirQualityAlert } from "@/components/ui/AirQualityAlert";
 import { TelemetryChart } from "@/components/charts/TelemetryChart";
 import { WeatherRadarMap } from "@/components/maps/WeatherRadarMap";
+import { WorldMap } from "@/components/maps/WorldMap";
+import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { formatCoords } from "@/lib/utilities/format";
 import { bearingToCompass, formatLocalTimeFromOffset, formatUtcOffset } from "@/lib/utilities/geo";
 import { cn } from "@/lib/utilities/cn";
@@ -48,6 +50,7 @@ interface FavoriteCity {
 type TempUnit = "C" | "F";
 type HourlyTab = "tempWind" | "humidity" | "pressure";
 type HubSort = "name" | "hottest" | "coldest" | "windiest" | "aqi";
+type HubMapMetric = "temp" | "aqi" | "wind";
 
 const FAV_KEY = "atlas_weather_favorites_v1";
 const REGIONS = ["All", "Asia", "Europe", "Americas", "Africa", "Oceania"] as const;
@@ -112,8 +115,10 @@ function buildWeatherQuery(loc: FavoriteCity, zoom?: number): string {
 }
 
 function WeatherContent() {
+  const { prefs, hydrated } = usePreferences();
   const sp = useSearchParams();
   const router = useRouter();
+  const hasUrlCoords = Boolean(sp.get("lat") && sp.get("lng"));
 
   const initialZoomRaw = Number(sp.get("zoom"));
   const initialZoom =
@@ -122,18 +127,27 @@ function WeatherContent() {
       : 6;
 
   const [selected, setSelected] = useState<FavoriteCity>({
-    name: sp.get("name") || "New Delhi",
-    country: sp.get("country") || "India",
-    lat: Number(sp.get("lat")) || 28.6139,
-    lng: Number(sp.get("lng")) || 77.209,
+    name: sp.get("name") || prefs.homeCity.name,
+    country: sp.get("country") || prefs.homeCity.country,
+    lat: Number(sp.get("lat")) || prefs.homeCity.lat,
+    lng: Number(sp.get("lng")) || prefs.homeCity.lng,
   });
   const [mapZoom, setMapZoom] = useState<number>(initialZoom);
   const [focusSeq, setFocusSeq] = useState<number>(0);
   const [searchPrecision, setSearchPrecision] = useState<string | undefined>(undefined);
-  const [unit, setUnit] = useState<TempUnit>("C");
+  const [unit, setUnit] = useState<TempUnit>(prefs.tempUnit);
+  const [appliedWeatherPrefs, setAppliedWeatherPrefs] = useState(false);
+  if (hydrated && !appliedWeatherPrefs) {
+    setAppliedWeatherPrefs(true);
+    setUnit(prefs.tempUnit);
+    if (!hasUrlCoords) {
+      setSelected(prefs.homeCity);
+    }
+  }
   const [hourlyTab, setHourlyTab] = useState<HourlyTab>("tempWind");
   const [hubRegion, setHubRegion] = useState<string>("All");
   const [hubSort, setHubSort] = useState<HubSort>("name");
+  const [hubMapMetric, setHubMapMetric] = useState<HubMapMetric>("temp");
   const [copied, setCopied] = useState(false);
   const [favorites, setFavorites] = useState<FavoriteCity[]>(() => loadFavorites());
   const [nowMs, setNowMs] = useState<number | null>(null);
@@ -471,25 +485,29 @@ function WeatherContent() {
         </div>
       </div>
 
-      {isLoading ? (
-        <div className="glass-panel rounded-2xl p-12 text-center text-sm text-slate-400">
-          Fetching live Open-Meteo telemetry for {selected.name}…
-        </div>
-      ) : isError || !w ? (
-        <div role="alert" className="glass-panel rounded-2xl p-12 text-center text-sm text-rose-300">
-          Weather service unavailable or rate-limited: {weatherEnv?.meta.note ?? "Retry shortly."}
-        </div>
-      ) : (
-        <>
-          <AirQualityAlert
-            aqi={w.airQuality?.usAqi}
-            locationName={w.locationName}
-            pm25={w.airQuality?.pm25}
-          />
+      {w && (
+        <AirQualityAlert
+          aqi={w.airQuality?.usAqi}
+          locationName={w.locationName}
+          pm25={w.airQuality?.pm25}
+        />
+      )}
 
-          <div className="grid gap-6 lg:grid-cols-12">
-            {/* Current Telemetry */}
-            <div className="lg:col-span-5 glass-panel rounded-2xl p-6 space-y-5">
+      <div className="grid gap-6 lg:grid-cols-12">
+        {/* Current Telemetry */}
+        <div className="lg:col-span-5 glass-panel rounded-2xl p-6 space-y-5 relative">
+          {isLoading ? (
+            <div className="flex min-h-[360px] flex-col items-center justify-center gap-2 text-center text-sm text-slate-300">
+              <span className="h-7 w-7 rounded-full border-2 border-cyan-400/30 border-t-cyan-400 animate-spin" />
+              <p>Fetching live Open-Meteo telemetry for <strong>{selected.name}</strong>…</p>
+              <p className="font-mono text-[11px] text-slate-500">Live radar is zooming now</p>
+            </div>
+          ) : isError || !w ? (
+            <div role="alert" className="flex min-h-[300px] items-center justify-center text-center text-sm text-rose-300">
+              Weather service unavailable or rate-limited: {weatherEnv?.meta.note ?? "Retry shortly."}
+            </div>
+          ) : (
+            <>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-cyan-400">
@@ -615,24 +633,29 @@ function WeatherContent() {
                   </div>
                 </div>
               )}
-            </div>
+            </>
+          )}
+        </div>
 
-            {/* Live Global Precipitation Radar Console */}
-            <div className="lg:col-span-7 glass-panel rounded-2xl p-4">
-              <WeatherRadarMap
-                lat={w.lat}
-                lng={w.lng}
-                label={w.locationName}
-                height="420px"
-                unit={unit}
-                hubs={hubs}
-                onSelectHub={handleSelectHub}
-                targetZoom={mapZoom}
-                focusSeq={focusSeq}
-                precisionLabel={searchPrecision}
-              />
-            </div>
-          </div>
+        {/* Live Global Precipitation Radar Console (stays mounted across searches!) */}
+        <div className="lg:col-span-7 glass-panel rounded-2xl p-4">
+          <WeatherRadarMap
+            lat={selected.lat}
+            lng={selected.lng}
+            label={selected.name}
+            height="420px"
+            unit={unit}
+            hubs={hubs}
+            onSelectHub={handleSelectHub}
+            targetZoom={mapZoom}
+            focusSeq={focusSeq}
+            precisionLabel={searchPrecision}
+          />
+        </div>
+      </div>
+
+      {!isLoading && !isError && w && (
+        <>
 
           {/* Hourly Telemetry Chart with Tabs */}
           <div className="glass-panel rounded-2xl p-5 space-y-3">
@@ -736,11 +759,83 @@ function WeatherContent() {
               Global Weather Hubs ({filteredHubs.length})
             </h2>
             <p className="text-xs text-slate-400">
-              Live conditions across ATLAS PRIME monitoring stations worldwide. Click any hub to load its radar and forecast.
+              Live conditions across ATLAS PRIME monitoring stations worldwide. Click any hub pin or card to load its radar and forecast.
             </p>
           </div>
-          <ProvenanceBadge status={hubsEnv?.meta.status ?? "SAMPLE"} source="Open-Meteo Batch" />
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-white/12 bg-[#050c1a] p-0.5 text-[11px] font-mono" role="group" aria-label="Hub map color metric">
+              {([
+                { id: "temp", label: "Temp" },
+                { id: "aqi", label: "US AQI" },
+                { id: "wind", label: "Wind" },
+              ] as const).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setHubMapMetric(m.id)}
+                  aria-pressed={hubMapMetric === m.id}
+                  className={cn(
+                    "rounded-md px-2.5 py-1 transition",
+                    hubMapMetric === m.id ? "bg-cyan-400/20 text-cyan-200" : "text-slate-400 hover:text-white"
+                  )}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            <ProvenanceBadge status={hubsEnv?.meta.status ?? "SAMPLE"} source="Open-Meteo Batch" />
+          </div>
         </div>
+
+        {/* 48-City Interactive Global Weather Map (Atlas & Satellite) */}
+        {hubs.length > 0 && (
+          <div className="glass-panel rounded-2xl p-4 space-y-2">
+            <WorldMap
+              height="310px"
+              zoomOnMarkerClick
+              markerClickZoom={6}
+              markers={filteredHubs.map((h) => {
+                let color = "#22d3ee";
+                let sub = `${fmtTemp(h.temperatureC, unit, 1)} · ${h.condition}`;
+                if (hubMapMetric === "temp") {
+                  color =
+                    h.temperatureC >= 32
+                      ? "#f97316"
+                      : h.temperatureC >= 22
+                        ? "#facc15"
+                        : h.temperatureC >= 12
+                          ? "#22d3ee"
+                          : h.temperatureC >= 0
+                            ? "#38bdf8"
+                            : "#818cf8";
+                } else if (hubMapMetric === "aqi") {
+                  const a = h.usAqi ?? -1;
+                  color = a > 200 ? "#ef4444" : a > 150 ? "#f97316" : a > 100 ? "#facc15" : a > 50 ? "#a3e635" : a >= 0 ? "#10b981" : "#64748b";
+                  sub = `US AQI ${h.usAqi ?? "N/A"} · ${h.aqiCategory}`;
+                } else {
+                  color = h.windSpeedKmh >= 40 ? "#ef4444" : h.windSpeedKmh >= 25 ? "#f59e0b" : h.windSpeedKmh >= 12 ? "#38bdf8" : "#34d399";
+                  sub = `Wind ${h.windSpeedKmh.toFixed(0)} km/h · ${fmtTemp(h.temperatureC, unit, 0)}`;
+                }
+                return {
+                  id: h.id,
+                  lat: h.lat,
+                  lng: h.lng,
+                  label: `${h.name}, ${h.country}`,
+                  sublabel: sub,
+                  color,
+                };
+              })}
+              onSelectMarker={(m) => {
+                const match = hubs.find((h) => h.id === m.id);
+                if (match) handleSelectHub(match);
+              }}
+            />
+            <p className="font-mono text-[10px] text-slate-500">
+              Showing {filteredHubs.length} monitoring cities colored by{" "}
+              {hubMapMetric === "temp" ? "temperature" : hubMapMetric === "aqi" ? "US AQI" : "wind speed"} · Switch Atlas / Satellite in map top-left.
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-1.5">

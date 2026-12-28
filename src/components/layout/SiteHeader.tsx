@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { Menu, X, Bot, User } from "lucide-react";
+import { Menu, X, Bot, Settings, User } from "lucide-react";
 import { AtlasLogo } from "@/components/ui/AtlasLogo";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { AlertCenter } from "@/components/layout/AlertCenter";
@@ -59,9 +59,22 @@ export function SiteHeader() {
           })}
         </nav>
 
-        <div className="hidden md:flex items-center gap-2.5">
+        <div className="hidden md:flex items-center gap-2">
           <CommandPalette />
           <AlertCenter />
+          <Link
+            href="/settings"
+            aria-label="Preferences & Alert Rules"
+            title="Preferences & Alert Rules"
+            className={cn(
+              "inline-flex items-center justify-center rounded-lg border p-2 transition",
+              pathname.startsWith("/settings")
+                ? "border-cyan-400/45 bg-cyan-500/15 text-cyan-200"
+                : "border-white/15 bg-white/[0.04] text-slate-200 hover:border-cyan-400/45 hover:text-white"
+            )}
+          >
+            <Settings className="h-4 w-4" aria-hidden="true" />
+          </Link>
           <Link
             href="/assistant"
             className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-medium text-cyan-200 transition hover:bg-cyan-500/20"
@@ -71,7 +84,7 @@ export function SiteHeader() {
           </Link>
           <Link
             href="/auth"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3.5 py-1.5 text-xs font-medium text-white transition hover:border-blue-400/50 hover:bg-blue-500/15"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-3 py-1.5 text-xs font-medium text-white transition hover:border-blue-400/50 hover:bg-blue-500/15"
           >
             <User className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Login / Sign Up</span>
@@ -153,6 +166,15 @@ export function SiteHeader() {
                 className="block rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/5 hover:text-white"
               >
                 Compare Locations
+              </Link>
+            </li>
+            <li>
+              <Link
+                href="/settings"
+                onClick={() => setOpen(false)}
+                className="block rounded-lg px-3 py-2 text-sm font-medium text-cyan-200 hover:bg-white/5 hover:text-white"
+              >
+                Settings &amp; Alert Rules
               </Link>
             </li>
             <li className="pt-2 flex gap-2">

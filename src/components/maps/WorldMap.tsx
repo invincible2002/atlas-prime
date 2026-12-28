@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as maplibregl from "maplibre-gl";
 import { Globe2, Satellite } from "lucide-react";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
+import { usePreferences } from "@/components/providers/PreferencesProvider";
+import { getIssFootprintSegments, getSolarTerminatorGeoJSON } from "@/lib/utilities/orbital";
 import { cn } from "@/lib/utilities/cn";
 
 export type WorldMapStyle = "atlas" | "satellite";
@@ -45,6 +47,9 @@ interface WorldMapProps {
   zoomOnMarkerClick?: boolean;
   markerClickZoom?: number;
   defaultBaseStyle?: WorldMapStyle;
+  showTectonicPlates?: boolean;
+  showTerminator?: boolean;
+  issFootprint?: { lat: number; lng: number; altitudeKm: number } | null;
 }
 
 function escapeHtml(text: string): string {
@@ -97,16 +102,29 @@ function WorldMapInner({
   routeSegments,
   zoomOnMarkerClick = false,
   markerClickZoom = 5.5,
-  defaultBaseStyle = "atlas",
+  defaultBaseStyle,
+  showTectonicPlates = false,
+  showTerminator = false,
+  issFootprint = null,
 }: WorldMapProps) {
+  const { prefs, hydrated } = usePreferences();
+  const initialPrefStyle = defaultBaseStyle ?? prefs.defaultMapStyle;
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const markerObjsRef = useRef<maplibregl.Marker[]>([]);
   const worldGeoJsonRef = useRef<GeoJSON.FeatureCollection | null>(null);
   const choroplethRef = useRef<ChoroplethConfig | undefined>(choropleth);
   const onSelectCountryRef = useRef<((cca3: string) => void) | undefined>(onSelectCountry);
-  const [baseStyle, setBaseStyle] = useState<WorldMapStyle>(defaultBaseStyle);
-  const baseStyleRef = useRef<WorldMapStyle>(defaultBaseStyle);
+  const [baseStyle, setBaseStyle] = useState<WorldMapStyle>(initialPrefStyle);
+  const [hasUserToggledStyle, setHasUserToggledStyle] = useState(false);
+  const baseStyleRef = useRef<WorldMapStyle>(initialPrefStyle);
+  const [appliedPrefHydrated, setAppliedPrefHydrated] = useState(false);
+  if (hydrated && !appliedPrefHydrated) {
+    setAppliedPrefHydrated(true);
+    if (!defaultBaseStyle && !hasUserToggledStyle && prefs.defaultMapStyle !== baseStyle) {
+      setBaseStyle(prefs.defaultMapStyle);
+    }
+  }
 
   useEffect(() => {
     choroplethRef.current = choropleth;
@@ -488,6 +506,154 @@ function WorldMapInner({
     };
   }, [baseStyle]);
 
+  // Tectonic Plate Boundaries (PB2002 GeoJSON)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const applyPlates = () => {
+      if (showTectonicPlates) {
+        if (!map.getSource("tectonic-plates")) {
+          map.addSource("tectonic-plates", {
+            type: "geojson",
+            data: "/data/tectonic-plates.json",
+          });
+          map.addLayer({
+            id: "tectonic-plates-line",
+            type: "line",
+            source: "tectonic-plates",
+            paint: {
+              "line-color": "#fb923c",
+              "line-width": 1.35,
+              "line-dasharray": [3, 2],
+              "line-opacity": 0.78,
+            },
+          });
+        } else if (map.getLayer("tectonic-plates-line")) {
+          map.setLayoutProperty("tectonic-plates-line", "visibility", "visible");
+        }
+      } else if (map.getLayer("tectonic-plates-line")) {
+        map.setLayoutProperty("tectonic-plates-line", "visibility", "none");
+      }
+    };
+    if (map.isStyleLoaded()) {
+      applyPlates();
+    } else {
+      map.once("load", applyPlates);
+    }
+    return () => {
+      map.off("load", applyPlates);
+    };
+  }, [showTectonicPlates]);
+
+  // Live Solar Day/Night Terminator Overlay
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const applyTerminator = () => {
+      if (showTerminator) {
+        const poly = getSolarTerminatorGeoJSON();
+        const existing = map.getSource("solar-terminator") as maplibregl.GeoJSONSource | undefined;
+        if (existing) {
+          existing.setData(poly);
+          if (map.getLayer("solar-terminator-fill")) {
+            map.setLayoutProperty("solar-terminator-fill", "visibility", "visible");
+          }
+          if (map.getLayer("solar-terminator-edge")) {
+            map.setLayoutProperty("solar-terminator-edge", "visibility", "visible");
+          }
+        } else {
+          map.addSource("solar-terminator", { type: "geojson", data: poly });
+          map.addLayer({
+            id: "solar-terminator-fill",
+            type: "fill",
+            source: "solar-terminator",
+            paint: {
+              "fill-color": "#020614",
+              "fill-opacity": 0.42,
+            },
+          });
+          map.addLayer({
+            id: "solar-terminator-edge",
+            type: "line",
+            source: "solar-terminator",
+            paint: {
+              "line-color": "#38bdf8",
+              "line-width": 1.1,
+              "line-opacity": 0.45,
+            },
+          });
+        }
+      } else {
+        if (map.getLayer("solar-terminator-fill")) {
+          map.setLayoutProperty("solar-terminator-fill", "visibility", "none");
+        }
+        if (map.getLayer("solar-terminator-edge")) {
+          map.setLayoutProperty("solar-terminator-edge", "visibility", "none");
+        }
+      }
+    };
+    if (map.isStyleLoaded()) {
+      applyTerminator();
+    } else {
+      map.once("load", applyTerminator);
+    }
+    const timer = showTerminator ? window.setInterval(applyTerminator, 60_000) : null;
+    return () => {
+      if (timer) window.clearInterval(timer);
+      map.off("load", applyTerminator);
+    };
+  }, [showTerminator]);
+
+  // Live ISS Radio Visibility Footprint Ring (~2,200 km radius)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const applyFootprint = () => {
+      if (issFootprint && Number.isFinite(issFootprint.lat) && Number.isFinite(issFootprint.lng)) {
+        const segs = getIssFootprintSegments(
+          issFootprint.lat,
+          issFootprint.lng,
+          issFootprint.altitudeKm
+        );
+        const geojson: GeoJSON.Feature<GeoJSON.MultiLineString> = {
+          type: "Feature",
+          properties: {},
+          geometry: { type: "MultiLineString", coordinates: segs },
+        };
+        const existing = map.getSource("iss-footprint") as maplibregl.GeoJSONSource | undefined;
+        if (existing) {
+          existing.setData(geojson);
+          if (map.getLayer("iss-footprint-line")) {
+            map.setLayoutProperty("iss-footprint-line", "visibility", "visible");
+          }
+        } else {
+          map.addSource("iss-footprint", { type: "geojson", data: geojson });
+          map.addLayer({
+            id: "iss-footprint-line",
+            type: "line",
+            source: "iss-footprint",
+            paint: {
+              "line-color": "#34d399",
+              "line-width": 1.6,
+              "line-dasharray": [4, 2],
+              "line-opacity": 0.85,
+            },
+          });
+        }
+      } else if (map.getLayer("iss-footprint-line")) {
+        map.setLayoutProperty("iss-footprint-line", "visibility", "none");
+      }
+    };
+    if (map.isStyleLoaded()) {
+      applyFootprint();
+    } else {
+      map.once("load", applyFootprint);
+    }
+    return () => {
+      map.off("load", applyFootprint);
+    };
+  }, [issFootprint]);
+
   return (
     <div
       style={{ height }}
@@ -505,7 +671,10 @@ function WorldMapInner({
       >
         <button
           type="button"
-          onClick={() => setBaseStyle("atlas")}
+          onClick={() => {
+            setHasUserToggledStyle(true);
+            setBaseStyle("atlas");
+          }}
           aria-pressed={baseStyle === "atlas"}
           className={cn(
             "inline-flex items-center gap-1 rounded-md px-2 py-1 transition",
@@ -519,7 +688,10 @@ function WorldMapInner({
         </button>
         <button
           type="button"
-          onClick={() => setBaseStyle("satellite")}
+          onClick={() => {
+            setHasUserToggledStyle(true);
+            setBaseStyle("satellite");
+          }}
           aria-pressed={baseStyle === "satellite"}
           className={cn(
             "inline-flex items-center gap-1 rounded-md px-2 py-1 transition",

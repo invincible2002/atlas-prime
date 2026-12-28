@@ -50,6 +50,7 @@ export default function AssistantPage() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [providerLabel, setProviderLabel] = useState<string>("Grounded Data Mode");
 
   const sendMessage = async (text: string) => {
     const trimmed = text.trim();
@@ -61,6 +62,10 @@ export default function AssistantPage() {
       content: trimmed,
       createdAt: new Date().toISOString(),
     };
+    const historyPayload = messages
+      .filter((m) => m.id !== "welcome")
+      .slice(-8)
+      .map((m) => ({ role: m.role, content: m.content.slice(0, 1200) }));
     setMessages((prev) => [...prev, userMsg]);
     setInput("");
     setLoading(true);
@@ -69,10 +74,14 @@ export default function AssistantPage() {
       const res = await fetch("/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: trimmed }),
+        body: JSON.stringify({ message: trimmed, history: historyPayload }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+
+      if (json.provider === "gemini") setProviderLabel("Gemini AI");
+      else if (json.provider === "openai") setProviderLabel("OpenAI");
+      else setProviderLabel("Grounded Data Mode");
 
       setMessages((prev) => [
         ...prev,
@@ -114,6 +123,30 @@ export default function AssistantPage() {
     }
   };
 
+  const exportChatMarkdown = () => {
+    const lines = [
+      "# ATLAS PRIME — AI Intelligence Transcript",
+      `Generated: ${new Date().toISOString()}`,
+      `Mode: ${providerLabel}`,
+      "",
+      ...messages.flatMap((m) => [
+        `## ${m.role === "user" ? "Operator" : "ATLAS PRIME Analyst"}`,
+        m.content,
+        m.citations && m.citations.length > 0
+          ? `Sources: ${m.citations.map((c) => `${c.label} (${c.url ?? c.source})`).join(", ")}`
+          : "",
+        "",
+      ]),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `atlas-prime-analyst-${new Date().toISOString().slice(0, 10)}.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const clearChat = () => {
     setMessages([WELCOME_MSG]);
     setInput("");
@@ -131,11 +164,21 @@ export default function AssistantPage() {
             AI Intelligence Assistant
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Server-side API integration keeping all keys secret, grounded in live public datasets with explicit citations.
+            Multi-turn server-side API integration keeping all keys secret, grounded in live public datasets with explicit citations.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full border border-cyan-400/35 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] text-cyan-200">
+            {providerLabel}
+          </span>
+          <button
+            type="button"
+            onClick={exportChatMarkdown}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.04] px-3 py-1.5 text-xs text-slate-200 hover:border-cyan-400/40"
+          >
+            Export .MD
+          </button>
           <button
             type="button"
             onClick={clearChat}

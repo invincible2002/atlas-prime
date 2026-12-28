@@ -9,8 +9,14 @@ import { formatCompactNumber, formatCurrencyCompact } from "@/lib/utilities/form
 import { checkRateLimit, rateLimitHeaders } from "@/lib/api/rateLimit";
 import type { AssistantCitation, CountrySummary } from "@/types";
 
+const historyItemSchema = z.object({
+  role: z.enum(["user", "assistant"]),
+  content: z.string().min(1).max(2000),
+});
+
 const requestSchema = z.object({
   message: z.string().min(2).max(1200),
+  history: z.array(historyItemSchema).max(10).optional(),
 });
 
 function matchCountriesInPrompt(prompt: string, all: CountrySummary[]): CountrySummary[] {
@@ -57,6 +63,7 @@ export async function POST(req: NextRequest) {
   }
 
   const prompt = parsed.data.message.trim();
+  const history = parsed.data.history ?? [];
   const lower = prompt.toLowerCase();
   const citations: AssistantCitation[] = [];
   const contextBlocks: string[] = [];
@@ -276,6 +283,20 @@ export async function POST(req: NextRequest) {
   if (geminiKey) {
     try {
       const model = process.env.AI_MODEL || "gemini-2.5-flash";
+      const geminiContents = [
+        ...history.map((h) => ({
+          role: h.role === "assistant" ? "model" : "user",
+          parts: [{ text: h.content }],
+        })),
+        {
+          role: "user",
+          parts: [
+            {
+              text: `Verified Context:\n${contextText || "No live context matched."}\n\nUser Question:\n${prompt}`,
+            },
+          ],
+        },
+      ];
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`,
         {
@@ -283,16 +304,7 @@ export async function POST(req: NextRequest) {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: `Verified Context:\n${contextText || "No live context matched."}\n\nUser Question:\n${prompt}`,
-                  },
-                ],
-              },
-            ],
+            contents: geminiContents,
           }),
         }
       );
@@ -303,6 +315,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({
             reply: text.trim(),
             mode: "AI_SYNTHESIS",
+            provider: "gemini",
             citations,
             uncertainty: "Verify critical decisions directly against cited primary sources.",
           });
@@ -325,6 +338,7 @@ export async function POST(req: NextRequest) {
           model: process.env.AI_MODEL?.startsWith("gpt") ? process.env.AI_MODEL : "gpt-4o-mini",
           messages: [
             { role: "system", content: systemPrompt },
+            ...history.map((h) => ({ role: h.role, content: h.content })),
             {
               role: "user",
               content: `Verified Context:\n${contextText || "No live context matched."}\n\nUser Question:\n${prompt}`,
@@ -340,6 +354,7 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({
             reply: text.trim(),
             mode: "AI_SYNTHESIS",
+            provider: "openai",
             citations,
             uncertainty: "Verify critical decisions directly against cited primary sources.",
           });
@@ -366,6 +381,7 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({
     reply: fallbackReply,
     mode: "DATA_MODE",
+    provider: "grounded",
     citations,
     uncertainty:
       "Running in deterministic Grounded Data Mode (no server-side GEMINI_API_KEY or OPENAI_API_KEY configured). Only verified public API records are reported.",

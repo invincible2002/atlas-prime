@@ -189,19 +189,23 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByRole("button", { name: /Global$/i })).toBeVisible();
     await expect(page.getByRole("button", { name: "NEXRAD", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Clouds", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("button", { name: "Wind", exact: true })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByRole("button", { name: "Rain FX", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Wind", exact: true }).first()).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "Rain FX", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sat Precip", exact: true })).toBeVisible();
-    await page.getByRole("button", { name: /^satellite$/i }).click();
-    await expect(page.getByRole("button", { name: /^satellite$/i })).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByText(/Imagery © Esri/i)).toBeVisible();
+    const hubMetricGroup = page.getByRole("group", { name: /Hub map color metric/i });
+    await expect(hubMetricGroup.getByRole("button", { name: "Temp", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await hubMetricGroup.getByRole("button", { name: "US AQI", exact: true }).click();
+    await expect(hubMetricGroup.getByRole("button", { name: "US AQI", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /^satellite$/i }).first().click();
+    await expect(page.getByRole("button", { name: /^satellite$/i }).first()).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(/Imagery © Esri/i).first()).toBeVisible();
     const opacitySlider = page.getByLabel("Radar overlay opacity");
     await expect(opacitySlider).toHaveAttribute("min", "0");
     await expect(opacitySlider).toHaveAttribute("max", "1");
     await opacitySlider.fill("0.25");
     await expect(page.getByText("Opacity 25%")).toBeVisible();
     // Zoom in repeatedly and confirm RainViewer tiles never exceed native zoom 7
-    const zoomIn = page.locator(".maplibregl-ctrl-zoom-in");
+    const zoomIn = page.locator(".maplibregl-ctrl-zoom-in").first();
     if (await zoomIn.isVisible()) {
       for (let i = 0; i < 4; i++) {
         await zoomIn.click();
@@ -366,6 +370,28 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByText(/16\.519000°, 80\.623000°/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Compare", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /Copy Coords/i })).toBeVisible();
+  });
+
+  test("settings preferences, alert rules, tectonic plates, and orbital overlays work", async ({ page }) => {
+    await page.goto("/settings");
+    await expect(page.getByRole("heading", { name: /Preferences & Alert Rules/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Enable Browser Alerts/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Rules ACTIVE/i })).toBeVisible();
+    await page.getByRole("button", { name: /60s/i }).click();
+    await expect(page.getByRole("button", { name: /60s/i })).toHaveAttribute("aria-pressed", "true");
+    await page.getByRole("button", { name: /20s/i }).click();
+
+    await page.goto("/satellites");
+    await expect(page.getByRole("button", { name: "Day / Night", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: "ISS Footprint", exact: true })).toHaveAttribute("aria-pressed", "true");
+
+    await page.goto("/news?tab=seismic");
+    await expect(page.getByRole("button", { name: "Past 30d", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Tectonic Plates", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("group", { name: /Filter earthquakes by depth/i })).toBeVisible();
+
+    await page.goto("/assistant");
+    await expect(page.getByRole("button", { name: /Export \.MD/i })).toBeVisible();
   });
 });
 

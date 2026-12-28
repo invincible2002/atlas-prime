@@ -63,7 +63,8 @@ export function SiteFooter() {
             <p>© {new Date().getFullYear()} ATLAS PRIME Global Intelligence Network.</p>
             <VisitorCounter />
           </div>
-          <div className="flex items-center gap-5">
+          <div className="flex flex-wrap items-center gap-5">
+            <Link href="/settings" className="hover:text-slate-300 transition">Settings &amp; Alert Rules</Link>
             <Link href="/about" className="hover:text-slate-300 transition">Methodology &amp; Data Sources</Link>
             <Link href="/auth" className="hover:text-slate-300 transition">Account</Link>
           </div>

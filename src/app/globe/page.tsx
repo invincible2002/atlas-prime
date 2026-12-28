@@ -35,6 +35,7 @@ import { GlobeViewport } from "@/components/globe/GlobeViewport";
 import type { GlobeSurfaceMode } from "@/components/globe/EarthCanvas";
 import { DetailedMap } from "@/components/maps/DetailedMap";
 import { LocationSearchBox } from "@/components/search/LocationSearchBox";
+import { usePreferences } from "@/components/providers/PreferencesProvider";
 import { GLOBE_ARCS, GLOBE_HUBS } from "@/constants/globe";
 import { ProvenanceBadge } from "@/components/ui/ProvenanceBadge";
 import { formatCoords, formatRelativeTime } from "@/lib/utilities/format";
@@ -51,9 +52,18 @@ import type {
 } from "@/types";
 
 function GlobeExplorerInner() {
+  const { prefs, hydrated } = usePreferences();
   const searchParams = useSearchParams();
   const [viewMode, setViewMode] = useState<"globe" | "street">("globe");
-  const [surfaceMode, setSurfaceMode] = useState<GlobeSurfaceMode>("atlas");
+  const [surfaceMode, setSurfaceMode] = useState<GlobeSurfaceMode>(prefs.defaultMapStyle);
+  const [hasToggledSurface, setHasToggledSurface] = useState(false);
+  const [appliedPrefSurface, setAppliedPrefSurface] = useState(false);
+  if (hydrated && !appliedPrefSurface) {
+    setAppliedPrefSurface(true);
+    if (!hasToggledSurface && prefs.defaultMapStyle !== surfaceMode) {
+      setSurfaceMode(prefs.defaultMapStyle);
+    }
+  }
   const [satelliteLoading, setSatelliteLoading] = useState(false);
   const [autoTransition, setAutoTransition] = useState(true);
   const [focusLocation, setFocusLocation] = useState<LocationResult | null>(null);
@@ -67,8 +77,9 @@ function GlobeExplorerInner() {
   const [showNightLights, setShowNightLights] = useState(true);
   const [showEvents, setShowEvents] = useState(true);
   const [showQuakes, setShowQuakes] = useState(true);
+  const [showPlates, setShowPlates] = useState(true);
   const [quakeMag, setQuakeMag] = useState<"2.5" | "4.5" | "all">("2.5");
-  const [quakePeriod, setQuakePeriod] = useState<"day" | "week">("day");
+  const [quakePeriod, setQuakePeriod] = useState<"day" | "week" | "month">("day");
   const [autoRotate, setAutoRotate] = useState(true);
   const [reverseLoading, setReverseLoading] = useState(false);
   const [coordsCopied, setCoordsCopied] = useState(false);
@@ -325,7 +336,10 @@ function GlobeExplorerInner() {
             >
               <button
                 type="button"
-                onClick={() => setSurfaceMode("atlas")}
+                onClick={() => {
+                  setHasToggledSurface(true);
+                  setSurfaceMode("atlas");
+                }}
                 aria-pressed={surfaceMode === "atlas"}
                 className={cn(
                   "inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition",
@@ -339,7 +353,10 @@ function GlobeExplorerInner() {
               </button>
               <button
                 type="button"
-                onClick={() => setSurfaceMode("satellite")}
+                onClick={() => {
+                  setHasToggledSurface(true);
+                  setSurfaceMode("satellite");
+                }}
                 aria-pressed={surfaceMode === "satellite"}
                 className={cn(
                   "inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition",
@@ -359,6 +376,7 @@ function GlobeExplorerInner() {
                 { label: "City Lights", icon: Sparkles, active: showNightLights, toggle: () => setShowNightLights((v) => !v) },
                 { label: "Live Events", icon: Flame, active: showEvents, toggle: () => setShowEvents((v) => !v) },
                 { label: "Seismic", icon: Activity, active: showQuakes, toggle: () => setShowQuakes((v) => !v) },
+                { label: "Plates", icon: Layers, active: showPlates, toggle: () => setShowPlates((v) => !v) },
               ].map((item) => {
                 const Icon = item.icon;
                 return (
@@ -394,12 +412,13 @@ function GlobeExplorerInner() {
                 </select>
                 <select
                   value={quakePeriod}
-                  onChange={(e) => setQuakePeriod(e.target.value as "day" | "week")}
+                  onChange={(e) => setQuakePeriod(e.target.value as "day" | "week" | "month")}
                   aria-label="Earthquake time range"
                   className="rounded-lg border border-white/12 bg-black/40 px-2 py-1.5 text-slate-200"
                 >
                   <option value="day">Past 24h ({quakes.length})</option>
                   <option value="week">Past 7d</option>
+                  <option value="month">Past 30d</option>
                 </select>
               </div>
             )}
@@ -521,6 +540,7 @@ function GlobeExplorerInner() {
             showNightLights={showNightLights}
             showEvents={showEvents}
             showQuakes={showQuakes}
+            showPlates={showPlates}
             autoRotate={autoRotate}
             surfaceMode={surfaceMode}
             onSatelliteLoadState={setSatelliteLoading}

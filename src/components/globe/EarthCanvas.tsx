@@ -72,6 +72,8 @@ interface EarthMeshProps {
   showNightLights: boolean;
   showEvents: boolean;
   showQuakes?: boolean;
+  showPlates?: boolean;
+  showIssFootprint?: boolean;
   autoRotate: boolean;
   surfaceMode?: GlobeSurfaceMode;
   onSatelliteLoadState?: (loading: boolean) => void;
@@ -708,6 +710,12 @@ function EarthScene(props: EarthMeshProps) {
         {/* Live ISS marker */}
         {props.iss && <IssMarker iss={props.iss} />}
 
+        {/* Live ISS Radio Visibility Footprint Ring on globe surface */}
+        {props.iss && (props.showIssFootprint ?? true) && <IssFootprintRing3D iss={props.iss} />}
+
+        {/* PB2002 Tectonic Plate Boundaries */}
+        {props.showPlates && <TectonicPlates3D />}
+
         {/* Precision Searched Location Beacon */}
         {props.focusLocation && <FocusLocationBeacon location={props.focusLocation} />}
 
@@ -790,6 +798,107 @@ function QuakeMarker({
   );
 }
 
+function TectonicPlates3D() {
+  const [lineObj, setLineObj] = useState<THREE.LineSegments | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/data/tectonic-plates.json")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((fc: GeoJSON.FeatureCollection | null) => {
+        if (cancelled || !fc?.features) return;
+        const positions: number[] = [];
+        const r = EARTH_RADIUS + 0.009;
+        const pushLine = (coords: number[][]) => {
+          for (let i = 0; i < coords.length - 1; i++) {
+            const a = coords[i];
+            const b = coords[i + 1];
+            if (!Array.isArray(a) || !Array.isArray(b) || Math.abs(a[0] - b[0]) > 180) continue;
+            const va = latLngToVector3(a[1], a[0], r);
+            const vb = latLngToVector3(b[1], b[0], r);
+            positions.push(va.x, va.y, va.z, vb.x, vb.y, vb.z);
+          }
+        };
+        for (const ft of fc.features) {
+          const g = ft.geometry;
+          if (!g) continue;
+          if (g.type === "LineString") pushLine(g.coordinates);
+          else if (g.type === "MultiLineString") g.coordinates.forEach(pushLine);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+        const mat = new THREE.LineBasicMaterial({
+          color: "#fb923c",
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false,
+        });
+        setLineObj(new THREE.LineSegments(geo, mat));
+      })
+      .catch(() => {
+        // leave empty on failure
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (lineObj) {
+        lineObj.geometry.dispose();
+        (lineObj.material as THREE.Material).dispose();
+      }
+    };
+  }, [lineObj]);
+
+  return lineObj ? <primitive object={lineObj} /> : null;
+}
+
+function IssFootprintRing3D({ iss }: { iss: IssTelemetry }) {
+  const lineObj = useMemo(() => {
+    const earthR = 6371;
+    const alt = Math.max(150, Math.min(2000, iss.altitudeKm));
+    const halfAngle = Math.acos(earthR / (earthR + alt));
+    const lat1 = (iss.latitude * Math.PI) / 180;
+    const lng1 = (iss.longitude * Math.PI) / 180;
+    const r = EARTH_RADIUS + 0.013;
+    const pts: THREE.Vector3[] = [];
+    const steps = 64;
+    for (let i = 0; i <= steps; i++) {
+      const brng = (i / steps) * Math.PI * 2;
+      const sinLat2 =
+        Math.sin(lat1) * Math.cos(halfAngle) +
+        Math.cos(lat1) * Math.sin(halfAngle) * Math.cos(brng);
+      const lat2 = Math.asin(Math.max(-1, Math.min(1, sinLat2)));
+      const lng2 =
+        lng1 +
+        Math.atan2(
+          Math.sin(brng) * Math.sin(halfAngle) * Math.cos(lat1),
+          Math.cos(halfAngle) - Math.sin(lat1) * Math.sin(lat2)
+        );
+      pts.push(latLngToVector3((lat2 * 180) / Math.PI, (lng2 * 180) / Math.PI, r));
+    }
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = new THREE.LineBasicMaterial({
+      color: "#34d399",
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    return new THREE.Line(geo, mat);
+  }, [iss.latitude, iss.longitude, iss.altitudeKm]);
+
+  useEffect(() => {
+    return () => {
+      lineObj.geometry.dispose();
+      (lineObj.material as THREE.Material).dispose();
+    };
+  }, [lineObj]);
+
+  return <primitive object={lineObj} />;
+}
+
 export interface EarthCanvasProps extends Partial<EarthMeshProps> {
   hubs: GlobeHub[];
   arcs: GlobeArc[];
@@ -813,6 +922,8 @@ export function EarthCanvas({
   showNightLights = true,
   showEvents = true,
   showQuakes = false,
+  showPlates = false,
+  showIssFootprint = true,
   autoRotate = true,
   surfaceMode = "atlas",
   onSatelliteLoadState,
@@ -847,6 +958,8 @@ export function EarthCanvas({
           showNightLights={showNightLights}
           showEvents={showEvents}
           showQuakes={showQuakes}
+          showPlates={showPlates}
+          showIssFootprint={showIssFootprint}
           autoRotate={autoRotate}
           surfaceMode={surfaceMode}
           onSatelliteLoadState={onSatelliteLoadState}

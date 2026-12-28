@@ -4,7 +4,7 @@ import { getEarthquakes } from "@/lib/api/seismic";
 
 const schema = z.object({
   mag: z.enum(["all", "1.0", "2.5", "4.5", "significant"]).optional(),
-  period: z.enum(["hour", "day", "week"]).optional(),
+  period: z.enum(["hour", "day", "week", "month"]).optional(),
   fresh: z.enum(["0", "1"]).optional(),
 });
 

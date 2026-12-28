@@ -458,7 +458,7 @@ function WeatherContent() {
       )}
 
       {/* Precision Location Search & Quick Presets */}
-      <div className="glass-panel rounded-2xl p-4 space-y-3">
+      <div className="relative z-30 glass-panel rounded-2xl p-4 space-y-3">
         <LocationSearchBox
           compact
           showExamples={false}

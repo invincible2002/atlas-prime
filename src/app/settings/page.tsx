@@ -188,7 +188,7 @@ export default function SettingsPage() {
       </div>
 
       {/* Global Defaults */}
-      <section className="glass-panel rounded-2xl p-6 space-y-5">
+      <section className="relative z-30 glass-panel rounded-2xl p-6 space-y-5">
         <div className="flex items-center gap-2">
           <Sliders className="h-4 w-4 text-cyan-400" aria-hidden="true" />
           <h2 className="text-base font-semibold text-white">Global Platform Defaults</h2>

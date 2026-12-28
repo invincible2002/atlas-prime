@@ -370,6 +370,76 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await expect(page.getByText(/16\.519000°, 80\.623000°/)).toBeVisible();
     await expect(page.getByRole("link", { name: "Compare", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /Copy Coords/i })).toBeVisible();
+
+    // Returning from Street / Satellite to 3D Globe with an open area stays on 3D Globe
+    await page.getByRole("button", { name: "Street / Satellite", exact: true }).click();
+    await expect(page.getByRole("button", { name: /Return to 3D Globe/i })).toBeVisible();
+    await page.getByRole("button", { name: "3D Globe", exact: true }).click();
+    await page.waitForTimeout(2500);
+    await expect(page.getByRole("button", { name: "3D Globe", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("button", { name: /Return to 3D Globe/i })).toBeHidden();
+  });
+
+  test.describe("Earth Explorer search scrolling", () => {
+    test.use({ serviceWorkers: "block" });
+
+    test("sidebar location search renders inline scrollable results without clipping", async ({ page }) => {
+      await page.route(/\/api\/location\/search/, async (route) => {
+        const results = Array.from({ length: 8 }, (_, idx) => ({
+          id: `mock-loc-${idx}`,
+          name: `Test Village ${idx + 1}`,
+          displayName: `Test Village ${idx + 1}, Vijayawada Mandal, Andhra Pradesh, India`,
+          formattedAddress: `Test Village ${idx + 1}, Vijayawada Urban Mandal, NTR District, Andhra Pradesh, 52000${idx}, India`,
+          locality: `Test Village ${idx + 1}`,
+          mandal: "Vijayawada Urban Mandal",
+          district: "NTR District",
+          state: "Andhra Pradesh",
+          country: "India",
+          countryCode: "IN",
+          postalCode: `52000${idx}`,
+          lat: 16.519 + idx * 0.01,
+          lng: 80.623 + idx * 0.01,
+          precision: "VILLAGE_CENTROID",
+          precisionLabel: "Village Centroid",
+          uncertaintyRadiusMeters: 600,
+          source: "OpenStreetMap Nominatim",
+        }));
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            query: "Test Village",
+            results,
+            providersStatus: [{ provider: "Nominatim", status: "LIVE", resultCount: results.length }],
+          }),
+        });
+      });
+
+      await page.goto("/globe");
+      await page.locator("#precision-location-input").fill("Test Village");
+      const listbox = page.locator("#precision-location-listbox");
+      await expect(listbox).toBeVisible();
+      await expect(listbox.getByText("8 matching locations")).toBeVisible();
+      await expect(listbox.getByText(/Scroll for more/i)).toBeVisible();
+      const layoutInfo = await listbox.evaluate((el) => {
+        const style = window.getComputedStyle(el);
+        return {
+          position: style.position,
+          overflowY: style.overflowY,
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+        };
+      });
+      expect(layoutInfo.position).toBe("relative");
+      expect(layoutInfo.overflowY).toBe("auto");
+      expect(layoutInfo.scrollHeight).toBeGreaterThan(layoutInfo.clientHeight);
+      await listbox.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const scrolled = await listbox.evaluate((el) => el.scrollTop);
+      expect(scrolled).toBeGreaterThan(0);
+      await expect(listbox.getByText("Test Village 8", { exact: true })).toBeVisible();
+    });
   });
 
   test("settings preferences, alert rules, tectonic plates, and orbital overlays work", async ({ page }) => {

@@ -48,6 +48,7 @@ interface LocationSearchBoxProps {
   placeholder?: string;
   compact?: boolean;
   showExamples?: boolean;
+  inlineDropdown?: boolean;
   className?: string;
 }
 
@@ -56,6 +57,7 @@ export function LocationSearchBox({
   placeholder = "Search country, village, mandal, street, landmark, PIN code, or lat, lng…",
   compact = false,
   showExamples = true,
+  inlineDropdown = false,
   className,
 }: LocationSearchBoxProps) {
   const [query, setQuery] = useState("");
@@ -70,6 +72,13 @@ export function LocationSearchBox({
   const abortRef = useRef<AbortController | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const suppressNextSearchRef = useRef(false);
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    if (open && activeIdx >= 0 && optionRefs.current[activeIdx]) {
+      optionRefs.current[activeIdx]?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeIdx, open]);
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -291,8 +300,20 @@ export function LocationSearchBox({
           id="precision-location-listbox"
           role="listbox"
           aria-label="Matching locations"
-          className="absolute left-0 right-0 top-[calc(100%+8px)] z-50 max-h-[420px] overflow-y-auto rounded-2xl border border-cyan-400/30 bg-[#050d1e]/98 shadow-2xl backdrop-blur-2xl"
+          className={cn(
+            "overflow-y-auto overscroll-contain rounded-2xl border border-cyan-400/30 bg-[#050d1e]/98 shadow-2xl backdrop-blur-2xl",
+            inlineDropdown
+              ? "relative mt-2 w-full max-h-[300px]"
+              : "absolute left-0 right-0 top-[calc(100%+8px)] z-[60] max-h-[min(380px,55vh)]"
+          )}
         >
+          {results.length > 0 && (
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-white/[0.08] bg-[#040a18]/96 px-4 py-1.5 text-[10px] font-mono text-slate-400 backdrop-blur-sm">
+              <span>{results.length} matching location{results.length === 1 ? "" : "s"}</span>
+              {results.length > 3 && <span className="text-cyan-300/85">Scroll for more ↓</span>}
+            </div>
+          )}
+
           {error && (
             <div role="alert" className="p-4 flex items-center gap-2 text-xs text-rose-300">
               <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -323,6 +344,9 @@ export function LocationSearchBox({
           {results.map((item, idx) => (
             <button
               key={item.id}
+              ref={(el) => {
+                optionRefs.current[idx] = el;
+              }}
               type="button"
               role="option"
               aria-selected={idx === activeIdx}

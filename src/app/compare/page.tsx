@@ -376,9 +376,9 @@ function CompareLocationsContent() {
       </div>
 
       {/* Location Pickers + Quick Presets */}
-      <div className="glass-panel rounded-2xl p-4 space-y-3">
+      <div className="relative z-30 glass-panel rounded-2xl p-4 space-y-3">
         <div className="grid gap-4 lg:grid-cols-11 items-start">
-          <div className="lg:col-span-5 space-y-1.5">
+          <div className="relative z-20 lg:col-span-5 space-y-1.5">
             <p className="font-mono text-[10px] uppercase tracking-wider text-cyan-400">Location A</p>
             <LocationSearchBox
               compact
@@ -397,7 +397,7 @@ function CompareLocationsContent() {
               <ArrowLeftRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          <div className="lg:col-span-5 space-y-1.5">
+          <div className="relative z-10 lg:col-span-5 space-y-1.5">
             <p className="font-mono text-[10px] uppercase tracking-wider text-blue-400">Location B</p>
             <LocationSearchBox
               compact

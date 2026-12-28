@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -83,9 +83,12 @@ function GlobeExplorerInner() {
   const [autoRotate, setAutoRotate] = useState(true);
   const [reverseLoading, setReverseLoading] = useState(false);
   const [coordsCopied, setCoordsCopied] = useState(false);
+  // One-shot arm flag: only auto-transition to Street/Satellite after a fresh search while on 3D Globe
+  const pendingAutoTransitionRef = useRef(false);
 
   // Support deep-linking from homepage search bar (/globe?lat=...&lng=...&name=...)
   useEffect(() => {
+    pendingAutoTransitionRef.current = false;
     const latStr = searchParams.get("lat");
     const lngStr = searchParams.get("lng");
     const nameStr = searchParams.get("name");
@@ -172,6 +175,13 @@ function GlobeExplorerInner() {
   );
 
   const handleSelectSearchLocation = (loc: LocationResult) => {
+    const canAutoTransition =
+      viewMode === "globe" &&
+      autoTransition &&
+      loc.precision !== "ADMINISTRATIVE" &&
+      loc.type !== "country" &&
+      loc.type !== "state";
+    pendingAutoTransitionRef.current = canAutoTransition;
     setSelectedHub(null);
     setSelectedEvent(null);
     setSelectedQuake(null);
@@ -179,7 +189,7 @@ function GlobeExplorerInner() {
     setAutoRotate(false);
     if (viewMode === "globe") {
       setFlyingStatus(
-        autoTransition && loc.precision !== "ADMINISTRATIVE"
+        canAutoTransition
           ? `Orbiting to ${loc.name} — transitioning to satellite street map on arrival…`
           : `Orbiting to ${loc.name} (${loc.lat.toFixed(4)}°, ${loc.lng.toFixed(4)}°)`
       );
@@ -189,16 +199,19 @@ function GlobeExplorerInner() {
   const handleFocusArrived = (loc: LocationResult) => {
     setFlyingStatus(null);
     const shouldZoomToStreet =
+      pendingAutoTransitionRef.current &&
       autoTransition &&
       loc.precision !== "ADMINISTRATIVE" &&
       loc.type !== "country" &&
       loc.type !== "state";
+    pendingAutoTransitionRef.current = false;
     if (shouldZoomToStreet) {
       setViewMode("street");
     }
   };
 
   const handleReverseMapClick = async (lat: number, lng: number) => {
+    pendingAutoTransitionRef.current = false;
     setReverseLoading(true);
     try {
       const res = await fetch(`/api/location/reverse?lat=${lat}&lng=${lng}`);
@@ -233,8 +246,8 @@ function GlobeExplorerInner() {
   return (
     <div className="relative flex flex-col lg:flex-row min-h-[calc(100vh-4rem)] bg-[#03060d]">
       {/* Left Control & Precision Search Sidebar */}
-      <aside className="z-30 w-full lg:w-[370px] xl:w-[390px] border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#040914]/94 backdrop-blur-xl p-4 flex flex-col gap-4 lg:max-h-[calc(100vh-4rem)] lg:overflow-y-auto">
-        <div>
+      <aside className="z-30 w-full lg:w-[370px] xl:w-[390px] border-b lg:border-b-0 lg:border-r border-white/[0.08] bg-[#040914]/94 backdrop-blur-xl p-4 pb-10 flex flex-col gap-4 lg:max-h-[calc(100vh-4rem)] lg:overflow-y-auto overscroll-contain">
+        <div className="shrink-0">
           <div className="flex items-center justify-between gap-2">
             <h1 className="text-lg font-bold tracking-wide text-white flex items-center gap-2">
               <Globe2 className="h-5 w-5 text-cyan-400" aria-hidden="true" />
@@ -248,7 +261,7 @@ function GlobeExplorerInner() {
         </div>
 
         {/* Precision Global Location Search */}
-        <div className="glass-panel rounded-xl p-3 space-y-2.5 border-cyan-400/25">
+        <div className="relative z-40 shrink-0 glass-panel rounded-xl p-3 space-y-2.5 border-cyan-400/25">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-mono uppercase tracking-[0.18em] text-cyan-400 inline-flex items-center gap-1.5">
               <Search className="h-3 w-3" aria-hidden="true" />
@@ -258,20 +271,31 @@ function GlobeExplorerInner() {
               <input
                 type="checkbox"
                 checked={autoTransition}
-                onChange={(e) => setAutoTransition(e.target.checked)}
+                onChange={(e) => {
+                  const next = e.target.checked;
+                  setAutoTransition(next);
+                  if (!next) {
+                    pendingAutoTransitionRef.current = false;
+                    setFlyingStatus(null);
+                  }
+                }}
                 className="accent-cyan-400 h-3 w-3"
               />
               Auto-zoom map
             </label>
           </div>
-          <LocationSearchBox onSelect={handleSelectSearchLocation} compact showExamples />
+          <LocationSearchBox onSelect={handleSelectSearchLocation} compact showExamples inlineDropdown />
         </div>
 
         {/* View Mode Switcher: 3D Globe vs Detailed Street/Satellite Map */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-[#02060f] p-1">
+        <div className="shrink-0 grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-[#02060f] p-1">
           <button
             type="button"
-            onClick={() => setViewMode("globe")}
+            onClick={() => {
+              pendingAutoTransitionRef.current = false;
+              setFlyingStatus(null);
+              setViewMode("globe");
+            }}
             aria-pressed={viewMode === "globe"}
             className={cn(
               "inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition",
@@ -286,6 +310,8 @@ function GlobeExplorerInner() {
           <button
             type="button"
             onClick={() => {
+              pendingAutoTransitionRef.current = false;
+              setFlyingStatus(null);
               if (!focusLocation) {
                 setFocusLocation({
                   id: "default-ap-vja",
@@ -324,7 +350,7 @@ function GlobeExplorerInner() {
 
         {/* Globe Layer Controls */}
         {viewMode === "globe" && (
-          <div className="glass-panel rounded-xl p-3">
+          <div className="shrink-0 glass-panel rounded-xl p-3">
             <p className="text-[10px] font-mono uppercase tracking-[0.2em] text-cyan-400 mb-2 flex items-center gap-1.5">
               <Layers className="h-3 w-3" aria-hidden="true" />
               3D Globe Layers
@@ -435,7 +461,7 @@ function GlobeExplorerInner() {
         )}
 
         {/* ISS Live Telemetry */}
-        <div className="glass-panel rounded-xl p-3">
+        <div className="shrink-0 glass-panel rounded-xl p-3">
           <div className="flex items-center justify-between mb-1.5">
             <span className="inline-flex items-center gap-1.5 text-[10px] font-mono uppercase tracking-[0.2em] text-sky-300">
               <Orbit className="h-3.5 w-3.5" aria-hidden="true" />
@@ -460,7 +486,7 @@ function GlobeExplorerInner() {
         </div>
 
         {/* Reference Hubs quick-jump */}
-        <div className="flex flex-col gap-2">
+        <div className="shrink-0 flex flex-col gap-2">
           <label htmlFor="hub-search" className="text-[10px] font-mono uppercase tracking-[0.2em] text-slate-400">
             Global Reference Nodes ({filteredHubs.length})
           </label>
@@ -472,7 +498,7 @@ function GlobeExplorerInner() {
             placeholder="Filter reference nodes…"
             className="w-full rounded-lg border border-white/12 bg-black/40 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-cyan-400"
           />
-          <div className="space-y-1 max-h-[200px] overflow-y-auto pr-1">
+          <div className="space-y-1 max-h-[260px] overflow-y-auto overscroll-contain pr-1">
             {filteredHubs.map((hub) => {
               const active = selectedHub?.id === hub.id;
               return (
@@ -480,6 +506,8 @@ function GlobeExplorerInner() {
                   key={hub.id}
                   type="button"
                   onClick={() => {
+                    pendingAutoTransitionRef.current = false;
+                    setFlyingStatus(null);
                     setSelectedEvent(null);
                     setSelectedQuake(null);
                     setFocusLocation(null);
@@ -518,18 +546,24 @@ function GlobeExplorerInner() {
             focusLocation={focusLocation}
             onFocusArrived={handleFocusArrived}
             onSelectHub={(h) => {
+              pendingAutoTransitionRef.current = false;
+              setFlyingStatus(null);
               setFocusLocation(null);
               setSelectedEvent(null);
               setSelectedQuake(null);
               setSelectedHub(h);
             }}
             onSelectEvent={(e) => {
+              pendingAutoTransitionRef.current = false;
+              setFlyingStatus(null);
               setFocusLocation(null);
               setSelectedHub(null);
               setSelectedQuake(null);
               setSelectedEvent(e);
             }}
             onSelectQuake={(q) => {
+              pendingAutoTransitionRef.current = false;
+              setFlyingStatus(null);
               setFocusLocation(null);
               setSelectedHub(null);
               setSelectedEvent(null);
@@ -563,7 +597,7 @@ function GlobeExplorerInner() {
 
         {/* Precision Location Inspector Card */}
         {focusLocation && (
-          <div className="absolute bottom-5 right-5 z-20 w-[calc(100%-2.5rem)] max-w-md glass-panel rounded-2xl p-5 border-cyan-400/40 space-y-3">
+          <div className="absolute bottom-5 right-5 z-20 w-[calc(100%-2.5rem)] max-w-md max-h-[calc(100%-2.5rem)] overflow-y-auto overscroll-contain glass-panel rounded-2xl p-5 border-cyan-400/40 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -579,6 +613,7 @@ function GlobeExplorerInner() {
               <button
                 type="button"
                 onClick={() => {
+                  pendingAutoTransitionRef.current = false;
                   setFocusLocation(null);
                   setFlyingStatus(null);
                   setViewMode("globe");
@@ -709,7 +744,11 @@ function GlobeExplorerInner() {
               {viewMode === "globe" ? (
                 <button
                   type="button"
-                  onClick={() => setViewMode("street")}
+                  onClick={() => {
+                    pendingAutoTransitionRef.current = false;
+                    setFlyingStatus(null);
+                    setViewMode("street");
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-400 px-3 py-1.5 text-xs font-bold text-[#020814] hover:bg-cyan-300"
                 >
                   <MapIcon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -718,7 +757,11 @@ function GlobeExplorerInner() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => setViewMode("globe")}
+                  onClick={() => {
+                    pendingAutoTransitionRef.current = false;
+                    setFlyingStatus(null);
+                    setViewMode("globe");
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/40 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-200 hover:bg-cyan-500/20"
                 >
                   <Globe2 className="h-3.5 w-3.5" aria-hidden="true" />
@@ -771,7 +814,7 @@ function GlobeExplorerInner() {
 
         {/* Selected Hub or Natural Event Inspector (when no search location is focused) */}
         {!focusLocation && (selectedHub || selectedEvent || selectedQuake) && (
-          <div className="absolute bottom-5 right-5 z-20 w-[calc(100%-2.5rem)] max-w-sm glass-panel rounded-2xl p-5 border-cyan-400/35">
+          <div className="absolute bottom-5 right-5 z-20 w-[calc(100%-2.5rem)] max-w-sm max-h-[calc(100%-2.5rem)] overflow-y-auto overscroll-contain glass-panel rounded-2xl p-5 border-cyan-400/35">
             {selectedHub ? (
               <>
                 <div className="flex items-start justify-between gap-2">
@@ -807,6 +850,8 @@ function GlobeExplorerInner() {
                   <button
                     type="button"
                     onClick={() => {
+                      pendingAutoTransitionRef.current = false;
+                      setFlyingStatus(null);
                       setFocusLocation({
                         id: `hub-${selectedHub.id}`,
                         name: selectedHub.name,
@@ -902,6 +947,8 @@ function GlobeExplorerInner() {
                   <button
                     type="button"
                     onClick={() => {
+                      pendingAutoTransitionRef.current = false;
+                      setFlyingStatus(null);
                       setFocusLocation({
                         id: `quake-${selectedQuake.id}`,
                         name: selectedQuake.place,

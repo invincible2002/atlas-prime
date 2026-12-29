@@ -495,7 +495,7 @@ function WeatherContent() {
 
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Current Telemetry */}
-        <div className="lg:col-span-5 glass-panel rounded-2xl p-6 space-y-5 relative">
+        <div className="min-w-0 lg:col-span-5 glass-panel rounded-2xl p-4 sm:p-6 space-y-5 relative">
           {isLoading ? (
             <div className="flex min-h-[360px] flex-col items-center justify-center gap-2 text-center text-sm text-slate-300">
               <span className="h-7 w-7 rounded-full border-2 border-cyan-400/30 border-t-cyan-400 animate-spin" />
@@ -638,7 +638,7 @@ function WeatherContent() {
         </div>
 
         {/* Live Global Precipitation Radar Console (stays mounted across searches!) */}
-        <div className="lg:col-span-7 glass-panel rounded-2xl p-4">
+        <div className="min-w-0 lg:col-span-7 glass-panel rounded-2xl p-3 sm:p-4">
           <WeatherRadarMap
             lat={selected.lat}
             lng={selected.lng}

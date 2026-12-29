@@ -473,9 +473,9 @@ export default function SatellitesPage() {
 
       {/* Upcoming Space Launches */}
       <div className="space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-            <Rocket className="h-5 w-5 text-cyan-400" aria-hidden="true" />
+            <Rocket className="h-5 w-5 text-cyan-400 shrink-0" aria-hidden="true" />
             Upcoming Space Missions
           </h2>
           <ProvenanceBadge status={data?.launches.meta.status ?? "SAMPLE"} source="Launch Library 2" />
@@ -483,20 +483,20 @@ export default function SatellitesPage() {
         {launches.length > 0 ? (
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
             {launches.map((l) => (
-              <div key={l.id} className="glass-panel rounded-2xl p-5 flex flex-col justify-between gap-3">
-                <div>
-                  <div className="flex items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider">
-                    <span className="text-cyan-300 truncate">{l.status}</span>
+              <div key={l.id} className="min-w-0 glass-panel rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono uppercase tracking-wider">
+                    <span className="min-w-0 text-cyan-300 truncate">{l.status}</span>
                     <span className="rounded border border-cyan-400/25 bg-cyan-500/10 px-1.5 py-0.5 text-cyan-200 tabular-nums shrink-0">
                       {formatCountdown(l.net, nowMs)}
                     </span>
                   </div>
-                  <h3 className="mt-2 text-sm font-semibold text-white">{l.name}</h3>
-                  <p className="mt-1 text-xs text-sky-300/80">{l.provider} · {l.rocket}</p>
-                  <p className="mt-2 text-xs text-slate-400 line-clamp-3">{l.missionDescription}</p>
+                  <h3 className="mt-2 text-sm font-semibold text-white break-words">{l.name}</h3>
+                  <p className="mt-1 text-xs text-sky-300/80 break-words">{l.provider} · {l.rocket}</p>
+                  <p className="mt-2 text-xs text-slate-400 line-clamp-3 break-words">{l.missionDescription}</p>
                 </div>
-                <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-slate-500 border-t border-white/[0.06] pt-2.5">
-                  <span className="truncate">{l.locationName}</span>
+                <div className="flex min-w-0 items-center justify-between gap-2 text-[11px] font-mono text-slate-500 border-t border-white/[0.06] pt-2.5">
+                  <span className="min-w-0 truncate">{l.locationName}</span>
                   {l.url && (
                     <a
                       href={l.url}

@@ -71,7 +71,7 @@ export function PwaManager() {
   return (
     <div
       role="status"
-      className="fixed bottom-4 left-4 z-40 flex items-center gap-2.5 rounded-xl border border-cyan-400/40 bg-[#050c1a]/95 px-3.5 py-2.5 text-xs text-slate-100 shadow-2xl backdrop-blur-xl"
+      className="fixed bottom-3 left-3 right-3 sm:right-auto sm:bottom-4 sm:left-4 z-40 flex items-center justify-between sm:justify-start gap-2.5 rounded-xl border border-cyan-400/40 bg-[#050c1a]/95 px-3.5 py-2.5 text-xs text-slate-100 shadow-2xl backdrop-blur-xl"
     >
       <Download className="h-4 w-4 text-cyan-400 shrink-0" aria-hidden="true" />
       <span className="font-medium">Install ATLAS PRIME</span>

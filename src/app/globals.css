@@ -34,6 +34,7 @@ html {
   scroll-behavior: smooth;
   background-color: var(--bg-primary);
   color: var(--text-primary);
+  overflow-x: clip;
 }
 
 body {
@@ -44,8 +45,17 @@ body {
     radial-gradient(ellipse 50% 40% at 15% 80%, rgba(30, 64, 175, 0.1), transparent 60%);
   color: var(--text-primary);
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
   font-feature-settings: "ss01" on, "cv01" on;
+}
+
+/* Hide scrollbars cleanly for horizontal pill strips on touch devices */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Visually hidden utility per WCAG accessibility guidance */

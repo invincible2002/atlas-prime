@@ -484,5 +484,35 @@ test.describe("ATLAS PRIME Smoke Suite", () => {
     await page.goto("/assistant");
     await expect(page.getByRole("button", { name: /Export \.MD/i })).toBeVisible();
   });
+
+  test("responsive layout has zero horizontal overflow across mobile, tablet, and desktop", async ({ page }) => {
+    const viewports = [
+      { width: 360, height: 800 },
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1440, height: 900 },
+    ];
+    const routes = ["/", "/dashboard", "/news", "/weather", "/satellites", "/globe?lat=16.519&lng=80.623&name=Vijayawada"];
+
+    for (const vp of viewports) {
+      await page.setViewportSize(vp);
+      for (const route of routes) {
+        await page.goto(route);
+        await page.waitForTimeout(300);
+        const metrics = await page.evaluate(() => {
+          const header = document.querySelector("header");
+          return {
+            overflow: Math.max(
+              document.documentElement.scrollWidth - window.innerWidth,
+              document.body.scrollWidth - window.innerWidth
+            ),
+            headerHeight: header ? Math.round(header.getBoundingClientRect().height) : 0,
+          };
+        });
+        expect(metrics.overflow, `Horizontal overflow on ${route} at ${vp.width}px`).toBeLessThanOrEqual(1);
+        expect(metrics.headerHeight, `Header height on ${route} at ${vp.width}px`).toBeLessThanOrEqual(72);
+      }
+    }
+  });
 });
 

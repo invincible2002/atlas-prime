@@ -607,7 +607,7 @@ export default function DashboardPage() {
           </div>
         </Link>
 
-        <Link href="/satellites" className="glass-panel glass-panel-hover rounded-2xl p-4 block">
+        <Link href="/satellites" className="min-w-0 glass-panel glass-panel-hover rounded-2xl p-4 block">
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-slate-400">ISS Live Altitude</span>
             <Orbit className="h-4 w-4 text-emerald-400" aria-hidden="true" />
@@ -623,7 +623,7 @@ export default function DashboardPage() {
 
       {/* Main Grid: Dual Events/Seismic Map + Regional Population Chart */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-7 glass-panel rounded-2xl p-5 space-y-4">
+        <div className="min-w-0 lg:col-span-7 glass-panel rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-white">
@@ -811,7 +811,7 @@ export default function DashboardPage() {
           {mapLayer === "events" && events.length > 0 ? (
             <ul aria-label="Recent geographic events" className="grid gap-2 sm:grid-cols-2">
               {events.slice(0, 6).map((e) => (
-                <li key={e.id}>
+                <li key={e.id} className="min-w-0">
                   <button
                     type="button"
                     onClick={() => focusEvent(e)}
@@ -833,7 +833,7 @@ export default function DashboardPage() {
           ) : mapLayer === "seismic" && quakes.length > 0 ? (
             <ul aria-label="Recent seismic epicenters" className="grid gap-2 sm:grid-cols-2">
               {quakes.slice(0, 6).map((q) => (
-                <li key={q.id}>
+                <li key={q.id} className="min-w-0">
                   <button
                     type="button"
                     onClick={() => focusQuake(q)}
@@ -858,7 +858,7 @@ export default function DashboardPage() {
           ) : null}
         </div>
 
-        <div className="lg:col-span-5 glass-panel rounded-2xl p-5 flex flex-col justify-between gap-4">
+        <div className="min-w-0 lg:col-span-5 glass-panel rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-semibold text-white">Population by Region (Millions)</h2>
@@ -884,7 +884,7 @@ export default function DashboardPage() {
 
       {/* Global Hub Weather (48 major world cities API) + Latest News */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <div className="lg:col-span-5 glass-panel rounded-2xl p-5 space-y-4">
+        <div className="min-w-0 lg:col-span-5 glass-panel rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-base font-semibold text-white flex items-center gap-2">
@@ -932,7 +932,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="lg:col-span-7 glass-panel rounded-2xl p-5 space-y-4">
+        <div className="min-w-0 lg:col-span-7 glass-panel rounded-2xl p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-base font-semibold text-white flex items-center gap-2">
               <Newspaper className="h-4 w-4 text-cyan-400" aria-hidden="true" />

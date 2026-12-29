@@ -89,10 +89,10 @@ export function HeroSection() {
         />
       </div>
 
-      {/* Subtle directional vignette so hero typography stays razor-sharp */}
+      {/* Subtle directional vignette so hero typography stays razor-sharp on all devices */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-r from-[#03060d]/92 via-[#03060d]/42 to-transparent"
+        className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-r from-[#03060d]/92 via-[#03060d]/55 to-[#03060d]/25 lg:via-[#03060d]/42 lg:to-transparent"
       />
       <div
         aria-hidden="true"
@@ -100,8 +100,8 @@ export function HeroSection() {
       />
 
       {/* Foreground Hero Content */}
-      <div className="relative z-20 mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1440px] flex-col justify-between px-4 py-12 sm:px-6 lg:px-8 lg:py-16 pointer-events-none">
-        <div className="max-w-2xl pt-4 lg:pt-12 pointer-events-auto">
+      <div className="relative z-20 mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1440px] flex-col justify-between px-4 py-8 sm:px-6 sm:py-12 lg:px-8 lg:py-16 pointer-events-none">
+        <div className="max-w-2xl pt-2 lg:pt-12 pointer-events-auto">
           <motion.div
             initial={{ opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
@@ -121,7 +121,7 @@ export function HeroSection() {
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55, delay: 0.08 }}
-            className="text-5xl font-bold tracking-[0.06em] text-white sm:text-6xl lg:text-7xl leading-[0.98]"
+            className="text-4xl font-bold tracking-[0.06em] text-white sm:text-6xl lg:text-7xl leading-[0.98]"
           >
             ATLAS<span className="text-cyan-400"> PRIME</span>
           </motion.h1>

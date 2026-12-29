@@ -534,70 +534,101 @@ function GlobeExplorerInner() {
       </aside>
 
       {/* Main Viewport: Seamless 3D Globe ⇄ Detailed Satellite/Street Map */}
-      <div className="relative flex-1 min-h-[560px] lg:min-h-[calc(100vh-4rem)]">
-        {viewMode === "globe" ? (
-          <GlobeViewport
-            hubs={GLOBE_HUBS}
-            arcs={GLOBE_ARCS}
-            events={events}
-            quakes={quakes}
-            iss={iss}
-            selectedHub={selectedHub}
-            focusLocation={focusLocation}
-            onFocusArrived={handleFocusArrived}
-            onSelectHub={(h) => {
-              pendingAutoTransitionRef.current = false;
-              setFlyingStatus(null);
-              setFocusLocation(null);
-              setSelectedEvent(null);
-              setSelectedQuake(null);
-              setSelectedHub(h);
-            }}
-            onSelectEvent={(e) => {
-              pendingAutoTransitionRef.current = false;
-              setFlyingStatus(null);
-              setFocusLocation(null);
-              setSelectedHub(null);
-              setSelectedQuake(null);
-              setSelectedEvent(e);
-            }}
-            onSelectQuake={(q) => {
-              pendingAutoTransitionRef.current = false;
-              setFlyingStatus(null);
-              setFocusLocation(null);
-              setSelectedHub(null);
-              setSelectedEvent(null);
-              setSelectedQuake(q);
-            }}
-            showClouds={showClouds}
-            showArcs={showArcs}
-            showNightLights={showNightLights}
-            showEvents={showEvents}
-            showQuakes={showQuakes}
-            showPlates={showPlates}
-            autoRotate={autoRotate}
-            surfaceMode={surfaceMode}
-            onSatelliteLoadState={setSatelliteLoading}
-            className="h-full w-full absolute inset-0"
-          />
-        ) : focusLocation ? (
-          <DetailedMap
-            location={focusLocation}
-            onReverseClick={handleReverseMapClick}
-            className="h-full w-full absolute inset-0"
-          />
-        ) : null}
+      <div className="flex flex-1 flex-col lg:relative lg:block lg:min-h-[calc(100vh-4rem)]">
+        {/* Interactive Map / 3D Globe Stage */}
+        <div className="relative h-[58vh] min-h-[380px] w-full shrink-0 sm:h-[62vh] lg:absolute lg:inset-0 lg:h-full lg:min-h-0">
+          {viewMode === "globe" ? (
+            <GlobeViewport
+              hubs={GLOBE_HUBS}
+              arcs={GLOBE_ARCS}
+              events={events}
+              quakes={quakes}
+              iss={iss}
+              selectedHub={selectedHub}
+              focusLocation={focusLocation}
+              onFocusArrived={handleFocusArrived}
+              onSelectHub={(h) => {
+                pendingAutoTransitionRef.current = false;
+                setFlyingStatus(null);
+                setFocusLocation(null);
+                setSelectedEvent(null);
+                setSelectedQuake(null);
+                setSelectedHub(h);
+              }}
+              onSelectEvent={(e) => {
+                pendingAutoTransitionRef.current = false;
+                setFlyingStatus(null);
+                setFocusLocation(null);
+                setSelectedHub(null);
+                setSelectedQuake(null);
+                setSelectedEvent(e);
+              }}
+              onSelectQuake={(q) => {
+                pendingAutoTransitionRef.current = false;
+                setFlyingStatus(null);
+                setFocusLocation(null);
+                setSelectedHub(null);
+                setSelectedEvent(null);
+                setSelectedQuake(q);
+              }}
+              showClouds={showClouds}
+              showArcs={showArcs}
+              showNightLights={showNightLights}
+              showEvents={showEvents}
+              showQuakes={showQuakes}
+              showPlates={showPlates}
+              autoRotate={autoRotate}
+              surfaceMode={surfaceMode}
+              onSatelliteLoadState={setSatelliteLoading}
+              className="h-full w-full absolute inset-0"
+            />
+          ) : focusLocation ? (
+            <DetailedMap
+              location={focusLocation}
+              onReverseClick={handleReverseMapClick}
+              className="h-full w-full absolute inset-0"
+            />
+          ) : null}
 
-        {/* Flight status pill */}
-        {(flyingStatus || reverseLoading) && (
-          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-20 rounded-full border border-cyan-400/40 bg-[#040a18]/90 px-4 py-1.5 text-[11px] font-mono text-cyan-200 backdrop-blur-md whitespace-nowrap">
-            {reverseLoading ? "Reverse-geocoding selected coordinates…" : flyingStatus}
-          </div>
-        )}
+          {/* Legend pill (Globe view only) */}
+          {viewMode === "globe" && (
+            <>
+              <div className="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-4 rounded-full border border-white/10 bg-[#040914]/80 px-4 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-300 backdrop-blur-md">
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-cyan-400" /> Hubs</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-rose-400" /> Events</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-orange-400" /> Seismic</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 bg-sky-200" /> ISS</span>
+                <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-white ring-2 ring-cyan-400" /> Target</span>
+              </div>
+              {surfaceMode === "satellite" && (
+                <div className="pointer-events-none absolute bottom-4 left-4 z-10 inline-flex items-center gap-2 rounded-full border border-blue-400/35 bg-[#040914]/85 px-3 py-1 font-mono text-[10px] text-blue-100 backdrop-blur-md">
+                  {satelliteLoading ? (
+                    <>
+                      <Loader2 className="h-3 w-3 animate-spin text-blue-300" aria-hidden="true" />
+                      <span>Loading Satellite Globe texture…</span>
+                    </>
+                  ) : (
+                    <>
+                      <Satellite className="h-3 w-3 text-blue-300" aria-hidden="true" />
+                      <span>Satellite Globe · NASA Blue Marble</span>
+                    </>
+                  )}
+                </div>
+              )}
+            </>
+          )}
 
-        {/* Precision Location Inspector Card */}
+          {/* Flight status pill — stacked cleanly beneath the legend pill on sm+ to prevent overlap */}
+          {(flyingStatus || reverseLoading) && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 sm:top-14 sm:left-4 sm:translate-x-0 z-20 max-w-[calc(100%-2rem)] sm:max-w-md rounded-full border border-cyan-400/40 bg-[#040a18]/92 px-3.5 py-1.5 text-center sm:text-left text-[11px] font-mono leading-snug text-cyan-200 backdrop-blur-md">
+              {reverseLoading ? "Reverse-geocoding selected coordinates…" : flyingStatus}
+            </div>
+          )}
+        </div>
+
+        {/* Precision Location Inspector Card — below map on mobile/tablet, floating on desktop */}
         {focusLocation && (
-          <div className="absolute bottom-5 right-5 z-20 w-[calc(100%-2.5rem)] max-w-md max-h-[calc(100%-2.5rem)] overflow-y-auto overscroll-contain glass-panel rounded-2xl p-5 border-cyan-400/40 space-y-3">
+          <div className="relative mx-3 my-3 z-20 lg:mx-0 lg:my-0 lg:absolute lg:bottom-5 lg:right-5 lg:w-[calc(100%-2.5rem)] lg:max-w-md lg:max-h-[calc(100%-2.5rem)] lg:overflow-y-auto lg:overscroll-contain glass-panel rounded-2xl p-4 sm:p-5 border-cyan-400/40 space-y-3">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -814,7 +845,7 @@ function GlobeExplorerInner() {
 
         {/* Selected Hub or Natural Event Inspector (when no search location is focused) */}
         {!focusLocation && (selectedHub || selectedEvent || selectedQuake) && (
-          <div className="absolute bottom-5 right-5 z-20 w-[calc(100%-2.5rem)] max-w-sm max-h-[calc(100%-2.5rem)] overflow-y-auto overscroll-contain glass-panel rounded-2xl p-5 border-cyan-400/35">
+          <div className="relative mx-3 my-3 z-20 lg:mx-0 lg:my-0 lg:absolute lg:bottom-5 lg:right-5 lg:w-[calc(100%-2.5rem)] lg:max-w-sm lg:max-h-[calc(100%-2.5rem)] lg:overflow-y-auto lg:overscroll-contain glass-panel rounded-2xl p-4 sm:p-5 border-cyan-400/35">
             {selectedHub ? (
               <>
                 <div className="flex items-start justify-between gap-2">
@@ -972,34 +1003,6 @@ function GlobeExplorerInner() {
               </>
             ) : null}
           </div>
-        )}
-
-        {/* Legend pill (Globe view only) */}
-        {viewMode === "globe" && (
-          <>
-            <div className="absolute top-4 left-4 z-10 hidden sm:flex items-center gap-4 rounded-full border border-white/10 bg-[#040914]/80 px-4 py-1.5 text-[10px] font-mono uppercase tracking-wider text-slate-300 backdrop-blur-md">
-              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-cyan-400" /> Hubs</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rotate-45 bg-rose-400" /> Events</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-orange-400" /> Seismic</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 bg-sky-200" /> ISS</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-white ring-2 ring-cyan-400" /> Target</span>
-            </div>
-            {surfaceMode === "satellite" && (
-              <div className="pointer-events-none absolute bottom-4 left-4 z-10 inline-flex items-center gap-2 rounded-full border border-blue-400/35 bg-[#040914]/85 px-3 py-1 font-mono text-[10px] text-blue-100 backdrop-blur-md">
-                {satelliteLoading ? (
-                  <>
-                    <Loader2 className="h-3 w-3 animate-spin text-blue-300" aria-hidden="true" />
-                    <span>Loading Satellite Globe texture…</span>
-                  </>
-                ) : (
-                  <>
-                    <Satellite className="h-3 w-3 text-blue-300" aria-hidden="true" />
-                    <span>Satellite Globe · NASA Blue Marble</span>
-                  </>
-                )}
-              </div>
-            )}
-          </>
         )}
       </div>
     </div>

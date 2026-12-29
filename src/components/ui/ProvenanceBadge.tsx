@@ -34,15 +34,20 @@ export function ProvenanceBadge({ status, source, className }: ProvenanceBadgePr
   const s = STYLES[status];
   return (
     <span
+      title={source ? `${s.label} · ${source}` : s.label}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-mono uppercase tracking-[0.14em] whitespace-nowrap",
+        "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] font-mono uppercase tracking-[0.14em] whitespace-nowrap",
         s.wrap,
         className
       )}
     >
-      <span className={cn("h-1.5 w-1.5 rounded-full", s.dot)} aria-hidden="true" />
-      <span>{s.label}</span>
-      {source ? <span className="text-slate-300/80 normal-case tracking-normal">· {source}</span> : null}
+      <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", s.dot)} aria-hidden="true" />
+      <span className="shrink-0">{s.label}</span>
+      {source ? (
+        <span className="min-w-0 truncate text-slate-300/80 normal-case tracking-normal">
+          · {source}
+        </span>
+      ) : null}
     </span>
   );
 }

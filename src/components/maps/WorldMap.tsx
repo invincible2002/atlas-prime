@@ -971,7 +971,7 @@ function WorldMapInner({
       <div
         role="group"
         aria-label="Map basemap style"
-        className="absolute top-2.5 left-2.5 z-10 inline-flex rounded-lg border border-white/15 bg-[#040914]/88 p-0.5 text-[11px] font-mono shadow-lg backdrop-blur-md"
+        className="absolute top-2.5 left-2.5 z-10 inline-flex max-w-[calc(100%-3.5rem)] overflow-x-auto no-scrollbar rounded-lg border border-white/15 bg-[#040914]/88 p-0.5 text-[11px] font-mono shadow-lg backdrop-blur-md"
       >
         <button
           type="button"

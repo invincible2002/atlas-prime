@@ -220,13 +220,13 @@ function NewsContent() {
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2.5">
           <span
-            className="inline-flex items-center gap-1.5 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] text-cyan-200"
+            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 font-mono text-[10px] text-cyan-200"
             aria-live="polite"
           >
             <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-            <span>
+            <span className="truncate">
               Auto-refresh: 20s · Next sync {countdownLabel}
               {lastUpdatedLabel ? ` · Updated ${lastUpdatedLabel}` : ""}
             </span>

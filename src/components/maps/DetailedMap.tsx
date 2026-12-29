@@ -331,9 +331,9 @@ function DetailedMapInner({
       <div ref={containerRef} className="h-full w-full" aria-label={`Detailed street and satellite map centered on ${location.name}`} />
 
       {/* Top-left layer switcher */}
-      <div className="absolute top-3 left-3 z-20 flex flex-col gap-2 max-w-[calc(100%-5rem)]">
-        <div className="glass-panel rounded-xl p-1.5 flex flex-wrap items-center gap-1">
-          <span className="px-2 text-[10px] font-mono uppercase tracking-wider text-cyan-400 inline-flex items-center gap-1">
+      <div className="absolute top-2.5 left-2.5 z-20 flex flex-col gap-1.5 max-w-[calc(100%-3.75rem)] sm:top-3 sm:left-3 sm:gap-2 sm:max-w-[calc(100%-4.5rem)]">
+        <div className="glass-panel rounded-xl p-1 flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap sm:p-1.5 items-center gap-1">
+          <span className="shrink-0 px-2 text-[10px] font-mono uppercase tracking-wider text-cyan-400 inline-flex items-center gap-1">
             <Layers className="h-3 w-3" aria-hidden="true" />
             Map
           </span>
@@ -344,7 +344,7 @@ function DetailedMapInner({
               onClick={() => setBasemap(b.id)}
               aria-pressed={basemap === b.id}
               className={cn(
-                "rounded-lg px-2.5 py-1 text-[11px] font-medium transition whitespace-nowrap",
+                "shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-medium transition whitespace-nowrap",
                 basemap === b.id
                   ? "bg-cyan-400 text-[#020814] font-semibold"
                   : "text-slate-300 hover:bg-white/10 hover:text-white"
@@ -355,8 +355,8 @@ function DetailedMapInner({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-lg border border-white/12 bg-[#040914]/85 px-2.5 py-1 text-[10px] font-mono text-slate-300 backdrop-blur-md inline-flex items-center gap-1.5">
+        <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 sm:gap-2">
+          <span className="shrink-0 rounded-lg border border-white/12 bg-[#040914]/85 px-2.5 py-1 text-[10px] font-mono text-slate-300 backdrop-blur-md inline-flex items-center gap-1.5 whitespace-nowrap">
             <Compass className="h-3 w-3 text-cyan-400" aria-hidden="true" />
             Zoom {zoomReadout.toFixed(1)}x · ±{location.uncertaintyRadiusMeters >= 1000 ? `${(location.uncertaintyRadiusMeters / 1000).toFixed(1)} km` : `${location.uncertaintyRadiusMeters} m`}
           </span>
@@ -364,7 +364,7 @@ function DetailedMapInner({
             href={streetViewUrl}
             target="_blank"
             rel="noreferrer"
-            className="rounded-lg border border-cyan-400/35 bg-[#040914]/85 px-2.5 py-1 text-[10px] font-mono text-cyan-300 hover:bg-cyan-500/15 backdrop-blur-md inline-flex items-center gap-1"
+            className="shrink-0 rounded-lg border border-cyan-400/35 bg-[#040914]/85 px-2.5 py-1 text-[10px] font-mono text-cyan-300 hover:bg-cyan-500/15 backdrop-blur-md inline-flex items-center gap-1 whitespace-nowrap"
             title="Opens Google Street View if panorama coverage exists at this location"
           >
             Street View <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
@@ -373,7 +373,7 @@ function DetailedMapInner({
             href={osmUrl}
             target="_blank"
             rel="noreferrer"
-            className="rounded-lg border border-white/15 bg-[#040914]/85 px-2.5 py-1 text-[10px] font-mono text-slate-300 hover:text-white backdrop-blur-md inline-flex items-center gap-1"
+            className="shrink-0 rounded-lg border border-white/15 bg-[#040914]/85 px-2.5 py-1 text-[10px] font-mono text-slate-300 hover:text-white backdrop-blur-md inline-flex items-center gap-1 whitespace-nowrap"
           >
             OSM <ExternalLink className="h-2.5 w-2.5" aria-hidden="true" />
           </a>
@@ -381,14 +381,14 @@ function DetailedMapInner({
       </div>
 
       {/* Bottom-right attribution & click hint */}
-      <div className="absolute bottom-2 right-2 z-20 flex flex-col items-end gap-1 pointer-events-none">
+      <div className="absolute bottom-2 right-2 z-20 flex max-w-[calc(100%-7.5rem)] flex-col items-end gap-1 pointer-events-none">
         {onReverseClick && (
-          <span className="rounded-md bg-[#040914]/80 border border-white/10 px-2 py-0.5 text-[10px] font-mono text-cyan-300 inline-flex items-center gap-1">
+          <span className="hidden sm:inline-flex rounded-md bg-[#040914]/80 border border-white/10 px-2 py-0.5 text-[10px] font-mono text-cyan-300 items-center gap-1">
             <Crosshair className="h-2.5 w-2.5" aria-hidden="true" />
             Click map to inspect exact coordinates
           </span>
         )}
-        <span className="rounded bg-[#040914]/80 px-2 py-0.5 text-[9px] text-slate-400 font-mono">
+        <span className="max-w-full truncate rounded bg-[#040914]/80 px-2 py-0.5 text-[9px] text-slate-400 font-mono text-right">
           {activeBasemapMeta.attribution}
           {(basemap === "vector3d" || basemap === "vectorDark") && mapsMeta?.osmVectorSnapshot
             ? ` · Snapshot ${mapsMeta.osmVectorSnapshot}`

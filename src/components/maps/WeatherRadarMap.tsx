@@ -809,9 +809,9 @@ function WeatherRadarInner({
         />
 
         {/* Intensity Legend & Live Zoom Readout */}
-        <div className="pointer-events-none absolute top-3 left-3 z-10 flex flex-col gap-1.5">
+        <div className="pointer-events-none absolute top-3 left-3 z-10 flex max-w-[calc(100%-3.75rem)] flex-col gap-1.5">
           {(showRadar || showSatPrecip) && (
-            <div className="rounded-lg border border-white/15 bg-[#030712]/80 px-2.5 py-1.5 backdrop-blur-md">
+            <div className="w-fit rounded-lg border border-white/15 bg-[#030712]/80 px-2.5 py-1.5 backdrop-blur-md">
               <div className="h-1.5 w-28 rounded-full" style={{ background: activeScheme.legend }} />
               <div className="mt-1 flex justify-between font-mono text-[9px] text-slate-300">
                 <span>Light</span>
@@ -820,15 +820,15 @@ function WeatherRadarInner({
               </div>
             </div>
           )}
-          <div className="inline-flex w-fit items-center gap-1.5 rounded-md border border-white/12 bg-[#030712]/80 px-2 py-0.5 font-mono text-[10px] text-cyan-200 backdrop-blur-md">
+          <div className="inline-flex max-w-full flex-wrap w-fit items-center gap-x-1.5 gap-y-0.5 rounded-md border border-white/12 bg-[#030712]/80 px-2 py-0.5 font-mono text-[10px] text-cyan-200 backdrop-blur-md">
             <span>Z{zoomLevel.toFixed(1)}</span>
-            {precisionLabel && <span className="text-slate-300">· {precisionLabel}</span>}
+            {precisionLabel && <span className="text-slate-300 truncate max-w-[160px]">· {precisionLabel}</span>}
             {zoomLevel > RAINVIEWER_MAX_NATIVE_ZOOM + 0.2 && showRadar && (
               <span className="text-slate-400">· Radar scaled</span>
             )}
           </div>
           {(baseStyle === "satellite" || baseStyle === "streets") && (
-            <div className="w-fit rounded-md border border-white/10 bg-[#030712]/78 px-2 py-0.5 font-mono text-[9px] text-slate-300 backdrop-blur-sm">
+            <div className="max-w-full w-fit truncate rounded-md border border-white/10 bg-[#030712]/78 px-2 py-0.5 font-mono text-[9px] text-slate-300 backdrop-blur-sm">
               {baseStyle === "satellite"
                 ? MAP_ATTRIBUTIONS.esriImageryWithRoads
                 : MAP_ATTRIBUTIONS.esriStreets}
@@ -837,7 +837,7 @@ function WeatherRadarInner({
         </div>
 
         {/* Video Timeline Controls */}
-        <div className="absolute bottom-3 left-3 right-3 z-10 glass-panel rounded-xl px-3 py-2 flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+        <div className="absolute bottom-2.5 left-2.5 right-2.5 sm:bottom-3 sm:left-3 sm:right-3 z-10 glass-panel rounded-xl px-2.5 py-2 sm:px-3 flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-2.5">
           <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"

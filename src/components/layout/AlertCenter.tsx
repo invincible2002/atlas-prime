@@ -662,7 +662,7 @@ export function AlertCenter() {
         createPortal(
           <div
             aria-live="polite"
-            className="fixed bottom-4 right-4 z-[90] flex w-[min(360px,calc(100vw-2rem))] flex-col gap-2"
+            className="fixed bottom-20 right-3 left-3 sm:left-auto sm:bottom-4 sm:right-4 z-[90] flex sm:w-[min(360px,calc(100vw-2rem))] flex-col gap-2"
           >
             {toasts.map((t) => (
               <div
